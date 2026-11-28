@@ -425,7 +425,7 @@ const aiWizard = (() => {
       showWaiting();
       write(introKey, true);
       showSheet("프롬프트를 복사했어요", "", `<ol class="ai-instructions">
-        <li>${paste}</li>
+        <li>${paste}<br><span class="meta">${escape(aiLoginHint(request.target))}</span></li>
         <li>마음에 안 들면 그 AI와 계속 대화하며 고치세요. 예: “2일차는 쇼핑을 줄여 줘”, “아이와 가니까 더 여유롭게”.</li>
         <li>다 정해졌으면 AI에게 “${FINAL_ASK}”라고 보내세요. ${button("copy-final", "이 문구 복사", "ai-text", "content_copy")}</li>
         <li>그 마지막 답을 전체 복사해서 XO Trip으로 돌아오면 일정을 찾아 미리 보여 드려요.</li></ol>`,

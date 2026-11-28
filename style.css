@@ -1724,3 +1724,50 @@ html:has(.ai-wizard[open], .ai-sheet[open]) { overflow: hidden; }
 .auth-card .brand { justify-content: center; margin-bottom: 4px; }
 .auth-status { font-size: 1.02rem; line-height: 1.55; white-space: pre-line; word-break: keep-all; }
 .auth-continue { margin-top: 6px; }
+
+/* ---- 상단 로그인 버튼 ------------------------------------------ */
+.account-pill {
+  flex: none; max-width: 96px;
+  padding: 7px 12px; border-radius: var(--radius-pill);
+  background: var(--primary); color: var(--on-primary);
+  font-size: 11.5px; line-height: 16px; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.account-pill.signed-in { background: var(--surface); color: var(--on-surface); border: 1px solid var(--outline-variant, rgba(0,0,0,.12)); }
+
+/* ---- 일정 아이콘 줄: 아이콘 + 글자 ------------------------------ */
+.icon-row.labeled-row { gap: 0; padding: 4px 14px 6px; overflow-x: auto; scrollbar-width: none; align-items: flex-start; }
+.icon-row.labeled-row::-webkit-scrollbar { display: none; }
+.icon-action.labeled {
+  width: auto; min-width: 50px; height: auto;
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 6px 4px; background: transparent;
+}
+.icon-action.labeled .icon-box { width: 30px; height: 26px; display: grid; place-items: center; border-radius: 9px; }
+.icon-action.labeled.filled { background: transparent; color: var(--on-surface); }
+.icon-action.labeled.filled .icon-box { background: var(--primary); color: var(--on-primary); }
+.icon-action .icon-label { font-size: 10.5px; line-height: 13px; white-space: nowrap; letter-spacing: 0; }
+.schedule-empty { padding: 14px 22px 22px; }
+.schedule-empty .empty-actions { display: flex; gap: 8px; margin-top: 10px; }
+.schedule-empty .empty-actions .button { flex: 1; }
+
+/* ---- 소셜 로그인 버튼 (각 회사 버튼 가이드) ------------------------ */
+.social-buttons { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.brand-login {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  width: 100%; height: 48px; border-radius: 12px; border: 1px solid transparent;
+  font-size: 15px; font-weight: 600; letter-spacing: 0; cursor: pointer;
+}
+.brand-login .brand-logo { position: absolute; left: 16px; display: grid; place-items: center; width: 18px; height: 18px; }
+.brand-login--kakao { background: #FEE500; color: rgba(0,0,0,.85); }
+.brand-login--naver { background: #03C75A; color: #fff; }
+.brand-login--google { background: #fff; color: #1F1F1F; border-color: #747775; }
+.brand-login:disabled { opacity: .5; }
+.welcome-login { text-align: center; }
+.welcome-login .meta { font-size: 13px; }
+.welcome-login .text-button { display: block; width: 100%; padding: 12px 0 4px; font-size: 14px; }
+.welcome-login .welcome-email { font-weight: 600; color: var(--on-surface); }
+.welcome-login .welcome-later { color: var(--on-surface-variant); }
+.ai-login-hint { margin: 6px 0 2px; }
+.welcome-login .text-button { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+.phrase-voice { display: flex; justify-content: center; margin-top: 12px; text-decoration: none; }

@@ -26,7 +26,7 @@ globalThis.XO_CLOUD_UI = (() => {
   // 여행 관리 시트의 '함께 편집' 항목을 펼쳐 보여 준다. 여행이 없으면 대화상자로.
   function showTogether() {
     if (typeof activeTrip === "function" && !activeTrip()) {
-      showDialog("함께 편집", sectionHtml(null));
+      showDialog((globalThis.XO_CLOUD && globalThis.XO_CLOUD.session()) ? "함께 편집" : "로그인 · 가입", sectionHtml(null));
       return;
     }
     if (typeof managerPanel !== "undefined") managerPanel = "together";
@@ -86,11 +86,35 @@ globalThis.XO_CLOUD_UI = (() => {
   }
 
   // ---- 마크업 -------------------------------------------------------------
+  // 각 회사 버튼 가이드의 로고 (카카오 말풍선 · 네이버 N · 구글 G).
+  const BRAND_LOGOS = {
+    kakao: '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="#000" d="M12 3C6.48 3 2 6.58 2 11c0 2.82 1.86 5.3 4.66 6.72l-1.08 3.97c-.1.36.31.65.62.44l4.73-3.13c.36.03.71.05 1.07.05 5.52 0 10-3.58 10-8.05S17.52 3 12 3z"/></svg>',
+    "custom:naver": '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="#fff" d="M14.4 12.6 9.3 5.25H5v13.5h4.6v-7.35l5.1 7.35H19V5.25h-4.6z"/></svg>',
+    google: '<svg viewBox="0 0 48 48" width="18" height="18"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>',
+  };
+  function socialButtonsHtml() {
+    return `<div class="social-buttons">${socialButtonHtml("kakao")}${socialButtonHtml("custom:naver")}${socialButtonHtml("google")}</div>`;
+  }
+  // 첫 방문 때 한 번: 로그인은 선택, "나중에 할게요"로 넘어갈 수 있다.
+  const WELCOME_KEY = "xo-welcome-login";
+  function maybeShowWelcome() {
+    const cloud = globalThis.XO_CLOUD;
+    if (!cloud || cloud.session() || dialogOpen()) return;
+    try { if (localStorage.getItem(WELCOME_KEY)) return; localStorage.setItem(WELCOME_KEY, "1"); } catch { return; }
+    showDialog("함께 쓰는 여행 노트", `<section class="welcome-login">
+      <p class="meta">로그인하면 친구·가족과 일정을 함께 고칠 수 있어요.<br>로그인 없이도 모든 기능을 쓸 수 있어요.</p>
+      ${socialButtonsHtml()}
+      <button type="button" class="text-button welcome-email" data-action="cloud-account">이메일로 로그인 · 가입</button>
+      <button type="button" class="text-button welcome-later" data-action="cloud-welcome-later">나중에 할게요</button>
+    </section>`);
+  }
   function socialButtonHtml(provider) {
     const label = PROVIDER_LABELS[provider] || provider;
     const enabled = !!SOCIAL_PROVIDERS[provider];
     const text = enabled ? `${label}로 로그인` : `${label}로 로그인 · 준비 중`;
-    return `<button type="button" class="button" data-action="cloud-social" data-provider="${escape(provider)}"${enabled ? "" : " disabled"}>${escape(text)}</button>`;
+    const logo = BRAND_LOGOS[provider] || "";
+    const cls = provider === "custom:naver" ? "naver" : provider;
+    return `<button type="button" class="brand-login brand-login--${cls}" data-action="cloud-social" data-provider="${escape(provider)}"${enabled ? "" : " disabled"}><span class="brand-logo" aria-hidden="true">${logo}</span><span>${escape(text)}</span></button>`;
   }
 
   function sectionHtml(trip) {
@@ -99,11 +123,8 @@ globalThis.XO_CLOUD_UI = (() => {
     const s = cloud.session();
     if (!s) {
       return `<section class="manage-block"><h3>함께 편집</h3>
-        <div class="editor-columns social-buttons">
-          ${socialButtonHtml("kakao")}
-          ${socialButtonHtml("google")}
-          ${socialButtonHtml("custom:naver")}
-        </div>
+        ${socialButtonsHtml()}
+
         <p class="meta social-divider">또는 이메일로 로그인</p>
         <form class="editor" data-form="cloud-login">
           <label>이메일<input name="email" type="email" autocomplete="username" required></label>
@@ -396,6 +417,8 @@ globalThis.XO_CLOUD_UI = (() => {
     if (!action || !action.startsWith("cloud-")) return;
     const trip = activeTrip();
     switch (action) {
+      case "cloud-account": if (typeof closeDialog === "function") closeDialog(); showTogether(); break;
+      case "cloud-welcome-later": if (typeof closeDialog === "function") closeDialog(); break;
       case "cloud-signout": cloudSignOut(); break;
       case "cloud-enable": cloudEnable(trip); break;
       case "cloud-sync": cloudSyncNow(trip); break;
@@ -448,6 +471,7 @@ globalThis.XO_CLOUD_UI = (() => {
     syncActive();
     pollSocialHandoff();
     if (pendingJoinCode) showTogether();
+    else maybeShowWelcome();
   }
 
   function init() {
@@ -461,6 +485,7 @@ globalThis.XO_CLOUD_UI = (() => {
     setInterval(onPoll, 20000);
     $("#dialog").addEventListener("close", onDialogClose);
     $("#sheet")?.addEventListener("close", onDialogClose);
+    refreshAccount();
     boot();
   }
 
@@ -470,9 +495,23 @@ globalThis.XO_CLOUD_UI = (() => {
     init();
   }
 
+  // 상단 바의 로그인 버튼 — 로그인 전에는 "로그인", 로그인 후에는 이름.
+  function refreshAccount() {
+    const btn = $("#account-pill");
+    const cloud = globalThis.XO_CLOUD;
+    if (!btn) return;
+    if (!cloud) { btn.hidden = true; return; }
+    const s = cloud.session();
+    const name = s ? (cloud.displayName() || "내 계정") : "로그인";
+    btn.hidden = false;
+    btn.textContent = name;
+    btn.classList.toggle("signed-in", !!s);
+    btn.setAttribute("aria-label", s ? name + " · 함께 편집 · 로그아웃" : "로그인 · 가입");
+  }
+
   return {
     sectionHtml,
-    onItemsSaved(trip, items) {
+    refreshAccount,    onItemsSaved(trip, items) {
       const cloud = globalThis.XO_CLOUD;
       if (cloud && cloud.isShared(trip.id) && cloud.noteLocal(trip.id, items)) {
         scheduleSync(1500);

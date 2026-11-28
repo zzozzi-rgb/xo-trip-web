@@ -127,6 +127,15 @@ const AI_PROMPT_TEXT = [
   "위 규칙대로 JSON만 출력해 줘.",
 ].join("\n");
 
+// 보내기 전에 보여 줄 한 줄 — 앱이 없거나 로그인이 안 됐을 때 무엇이 보이는지.
+function aiLoginHint(key) {
+  switch (key) {
+    case "CHATGPT": return "ChatGPT는 로그인 없이도 바로 쓸 수 있어요. 앱이 없으면 브라우저로 열립니다.";
+    case "CLAUDE": return "Claude는 먼저 로그인해야 해요. 로그인 화면이 나오면 로그인한 뒤 대화창에 붙여넣으세요. 앱이 없으면 브라우저로 열립니다.";
+    case "GEMINI": return "Gemini는 구글 계정 로그인이 필요해요. 로그인한 뒤 대화창에 붙여넣으세요. 앱이 없으면 브라우저로 열립니다.";
+    default: return "복사만 해요. 쓰시는 AI 채팅을 직접 열고 붙여넣으세요.";
+  }
+}
 const AI_TARGETS = [
   { key: "CHATGPT", label: "ChatGPT", url: "https://chatgpt.com/" },
   { key: "CLAUDE", label: "Claude", url: "https://claude.ai/" },
@@ -364,6 +373,7 @@ function updateTopbar(name, trip) {
   } else {
     pill.hidden = true;
   }
+  globalThis.XO_CLOUD_UI?.refreshAccount?.();
 }
 
 function render() {
@@ -507,8 +517,10 @@ function aiPanelHtml(trip) {
     <div class="step-heading"><span class="step-num">1</span><span class="step-title">AI에게 보내기</span></div>
     <div class="filter-strip">${AI_TARGETS.map(t => `
       <button type="button" class="filter-pill ${t.key === target.key ? "on" : ""}" data-action="ai-target" data-key="${t.key}" aria-pressed="${t.key === target.key}">${escape(t.label)}</button>`).join("")}</div>
+    <p class="meta ai-login-hint">${escape(aiLoginHint(target.key))}</p>
     <button type="button" class="button--primary manager-btn" data-action="new-trip-ai">새 여행</button>
     <button type="button" class="button--outline manager-btn" data-action="ai-send-current">현재 일정 수정 보내기</button>
+    <p class="meta">지금 일정 ${itemsOf(trip).length}건을 복사해 위에서 고른 AI를 엽니다. 붙여넣고 "둘째 날 오후를 쇼핑으로 바꿔 줘"처럼 고칠 점을 말하세요. AI가 고친 일정을 복사해 아래 ‘AI가 만든 일정 붙여넣기’를 누르면 이 여행 일정이 바뀝니다. 마음에 안 들면 ‘방금 수정 되돌리기’로 돌아갑니다.</p>
     <div class="hairline panel-hairline"></div>
     <button type="button" class="button--primary manager-btn" data-action="ai-apply-clipboard">AI가 만든 일정 붙여넣기</button>
     ${undo ? `<button type="button" class="undo-button" data-action="ai-undo">방금 수정 되돌리기</button>` : ""}

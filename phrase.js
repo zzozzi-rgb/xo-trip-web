@@ -242,8 +242,11 @@ function renderPhraseSheet(trip, pack) {
     <textarea class="phrase-input" data-phrase-input rows="2" maxlength="120" placeholder="${escape(pack.label)}·영어·한국어 아무거나"></textarea>
     <div class="phrase-input-actions">
       <button type="button" class="text-button" data-action="phrase-clear">지우기</button>
+      <button type="button" class="button--outline" data-action="phrase-translate" data-target="${escape(pack.code)}">${icon("translate")}번역</button>
       <button type="button" class="button--primary" data-action="phrase-add">${icon("add")}크게 보기</button>
     </div>
+    <p class="meta">회화에 없는 말은 한국어로 쓰고 '번역'을 누르세요. 파파고가 열립니다. 번역된 문장을 복사해 여기에 붙여넣고 '크게 보기'를 누르면 카드로 보여 줄 수 있어요.</p>
+    <a class="button button--outline phrase-voice" href="https://papago.naver.com/" target="_blank" rel="noopener">말로 통역하기 · 파파고</a>
   </div>`);
 
   $("#sheet-body").innerHTML = parts.join("");
@@ -334,6 +337,15 @@ document.addEventListener("click", event => {
     case "phrase-clear": {
       const input = $("[data-phrase-input]");
       if (input) input.value = "";
+      break;
+    }
+    case "phrase-translate": {
+      const input = $("[data-phrase-input]");
+      const text = (input ? input.value : "").trim();
+      if (!text) { toast("번역할 문장을 입력해 주세요."); break; }
+      const code = btn.dataset.target || "ja";
+      const tk = code.startsWith("zh") ? "zh-CN" : code;
+      window.open("https://papago.naver.com/?sk=auto&tk=" + encodeURIComponent(tk) + "&st=" + encodeURIComponent(text), "_blank", "noopener");
       break;
     }
     case "phrase-name": openPhraseName(); break;

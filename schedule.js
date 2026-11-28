@@ -339,7 +339,7 @@ function legRowHtml(leg) {
 
 function timeline(trip, dayItems, done, next, dayIndex) {
   if (!dayItems.length) {
-    return `<p class="empty schedule-empty">이 날은 일정이 없습니다. 편집 → 일정 추가로 넣을 수 있습니다.</p>`;
+    return `<div class="schedule-empty"><p class="empty">이 날은 아직 일정이 없습니다.</p><div class="empty-actions"><button type="button" class="button" data-action="new-item">일정 추가</button><button type="button" class="button button--outline" data-action="manage">AI로 채우기</button></div></div>`;
   }
   const legs = dayLegMap(dayItems);
   return `<ol class="timeline">${dayItems.map((item, index) => {

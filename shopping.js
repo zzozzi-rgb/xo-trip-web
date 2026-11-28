@@ -112,7 +112,7 @@ function refreshFx(force = false) {
         updatedAt: Number(json.time_last_update_unix) > 0 ? Number(json.time_last_update_unix) * 1000 : Date.now(),
         rates,
       });
-      if (typeof route === "function" && route() === "shopping") render();
+      if (typeof route === "function" && (route() === "shopping" || route() === "passes")) render();
     })
     .catch(() => {
       const cache = readFxCache();

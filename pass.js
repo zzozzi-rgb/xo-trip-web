@@ -941,6 +941,7 @@ function rateCardSection(trip) {
   const fallback = trip.krwPerUnit > 0 ? trip.krwPerUnit : 1.0;
   const rate = xoRate(trip.id, fallback, tripCurrencyCode(trip));
   const rateText = rateTextOf(rate);
+  if (typeof refreshFx === "function") refreshFx();
   return sectionHeader("환율 계산기", "1" + unit + " = ?원") + `<div class="rate-card">
     <div class="rate-row">
       <label class="rate-amount"><span class="rate-label">${escape(unit)}</span><input id="rate-amount" inputmode="decimal" placeholder="금액" oninput="xoRateCalc()"></label>
@@ -954,6 +955,7 @@ function rateCardSection(trip) {
       <span class="num-caption" id="rate-hundred"></span>
     </div>
     <p class="meta" id="rate-min"></p>
+    <p class="meta rate-basis">${escape(typeof fxStatus === "function" ? fxStatus(trip).sub : "")}</p>
   </div>`;
 }
 
