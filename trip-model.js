@@ -1,0 +1,1063 @@
+"use strict";
+
+globalThis.XO_MODEL = (() => {
+  // ---- 작은 도우미 --------------------------------------------------------
+
+  const text = value => (typeof value === "string" ? value : "");
+  const arr = value => (Array.isArray(value) ? value : []);
+  const objects = value => arr(value).filter(entry => entry && typeof entry === "object" && !Array.isArray(entry));
+
+  // Java String.hashCode 와 같은 정수 해시.
+  function hashCode(value) {
+    let h = 0;
+    const s = String(value);
+    for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+    return h;
+  }
+
+  function intOr(value, fallback) {
+    if (value == null) return fallback;
+    const n = Number(value);
+    return Number.isFinite(n) ? Math.trunc(n) : fallback;
+  }
+
+  function intOrNull(value) {
+    if (value == null) return null;
+    const n = Number(value);
+    return Number.isFinite(n) ? Math.trunc(n) : null;
+  }
+
+  function numOr(value, fallback) {
+    if (value == null) return fallback;
+    const n = Number(value);
+    return Number.isFinite(n) ? n : fallback;
+  }
+
+  function numOrNull(value) {
+    if (value == null) return null;
+    const n = Number(value);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function stringList(value) {
+    return arr(value).map(entry => (typeof entry === "string" ? entry : "")).filter(entry => entry !== "");
+  }
+
+  function round2(value) {
+    return Number.isFinite(value) ? Math.round(value * 100) / 100 : 0;
+  }
+
+  function formatNum(value) {
+    const n = Number(value);
+    return Number.isFinite(n) ? n.toLocaleString("en-US", { maximumFractionDigits: 0 }) : "0";
+  }
+
+  // Kotlin stripEmoji 와 같은 규칙.
+  function stripEmoji(value) {
+    const s = String(value ?? "");
+    if (!s) return "";
+    let out = "";
+    for (let i = 0; i < s.length; ) {
+      const code = s.codePointAt(i);
+      i += code > 0xffff ? 2 : 1;
+      const pictograph = (code >= 0x1f000 && code <= 0x1faff) ||
+        (code >= 0x2600 && code <= 0x27bf) ||
+        (code >= 0x2b00 && code <= 0x2bff) ||
+        code === 0xfe0f || code === 0x200d ||
+        (code >= 0x1f3fb && code <= 0x1f3ff);
+      if (!pictograph) out += String.fromCodePoint(code);
+    }
+    return out.replace(/[ \t]{2,}/g, " ").trim();
+  }
+
+  const FORBIDDEN_IDS = new Set(["__proto__", "constructor", "prototype"]);
+  function rejectId(id) {
+    if (FORBIDDEN_IDS.has(id)) throw new Error("사용할 수 없는 ID입니다.");
+  }
+
+  // ---- 통화 · 시간대 (Trip.kt) -------------------------------------------
+
+  function symbolOf(trip) {
+    if (trip.currencySymbol) return trip.currencySymbol;
+    switch ((trip.currency || "").toUpperCase()) {
+      case "JPY": return "¥";
+      case "EUR": return "€";
+      case "THB": return "฿";
+      case "USD": return "$";
+      case "GBP": return "£";
+      case "CNY": return "¥";
+      case "TWD": return "NT$";
+      case "VND": return "₫";
+      case "KRW": return "₩";
+      case "AUD": return "A$";
+      case "SGD": return "S$";
+      case "HKD": return "HK$";
+      default: return "";
+    }
+  }
+
+  function unitFor(code) {
+    switch ((code || "").toUpperCase()) {
+      case "JPY": return "엔";
+      case "EUR": return "유로";
+      case "THB": return "바트";
+      case "USD": return "달러";
+      case "CNY": return "위안";
+      case "TWD": return "대만달러";
+      case "VND": return "동";
+      case "GBP": return "파운드";
+      default: return "";
+    }
+  }
+
+  const CAT_LABELS = {
+    MEAL: "식사", COFFEE: "커피", CAFE: "카페", DRINK: "술",
+    MOVE: "이동", SHOP: "쇼핑", SEE: "명소", ART: "미술",
+    WALK: "산책", STAY: "숙소", CAMERA: "카메라", PHOTO: "사진",
+    CLOTHES: "옷", ARCH: "건축", JAZZ: "째즈", TEMPLE: "사원",
+    MARKET: "시장", MASSAGE: "마사지",
+  };
+
+  // ---- ScheduleLogic.kt ---------------------------------------------------
+
+  function defaultDuration(catKey) {
+    switch (catKey) {
+      case "MEAL": return 60;
+      case "CAMERA": return 60;
+      case "ARCH": case "WALK": case "PHOTO": return 30;
+      case "CLOTHES": return 40;
+      case "COFFEE": return 40;
+      case "JAZZ": return 120;
+      case "DRINK": return 90;
+      case "MOVE": return 20;
+      default: return 30;
+    }
+  }
+
+  function bufferAfter(catKey) {
+    return catKey === "MOVE" ? 0 : 10;
+  }
+
+  // "HH:mm" → 자정 이후 분. 잘못된 값은 null.
+  function parseTime(value) {
+    const cleaned = String(value ?? "").trim();
+    if (!cleaned) return null;
+    const parts = cleaned.split(":");
+    if (parts.length !== 2) return null;
+    const hourText = parts[0].trim();
+    const minuteText = parts[1].trim();
+    if (!/^\d{1,2}$/.test(hourText) || !/^\d{1,2}$/.test(minuteText)) return null;
+    const hour = parseInt(hourText, 10);
+    const minute = parseInt(minuteText, 10);
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+    return hour * 60 + minute;
+  }
+
+  // 자정 이후 분 → "HH:mm". 앱(LocalTime)처럼 24시간을 넘으면 감는다.
+  function formatTime(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "";
+    const m = ((Math.floor(n) % 1440) + 1440) % 1440;
+    return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+  }
+
+  // ---- TripJson.kt --------------------------------------------------------
+
+  function parseItem(raw) {
+    const cat = text(raw.cat) || "MISC";
+    const id = text(raw.id) || "item_" + hashCode(text(raw.title));
+    rejectId(id);
+    const duration = intOr(raw.durationMinutes, -1);
+    return {
+      id,
+      day: intOr(raw.day, 1),
+      time: text(raw.time),
+      cat,
+      title: text(raw.title),
+      route: text(raw.route),
+      cost: intOrNull(raw.cost),
+      status: text(raw.status),
+      statusTone: text(raw.statusTone) || "none",
+      memo: text(raw.memo),
+      mapQuery: text(raw.mapQuery),
+      durationMinutes: duration < 0 ? defaultDuration(cat) : duration,
+      isFixedTime: raw.isFixedTime === true,
+      lat: numOrNull(raw.lat),
+      lon: numOrNull(raw.lon),
+      together: raw.together === true,
+      togetherMates: stringList(raw.togetherMates),
+    };
+  }
+
+  function parseItems(value) {
+    return objects(value).map(parseItem);
+  }
+
+  function parseSection(raw) {
+    return {
+      title: text(raw.title),
+      kicker: text(raw.kicker),
+      bullets: stringList(raw.bullets),
+      action: text(raw.action),
+      actionLabel: text(raw.actionLabel),
+      actionUrl: text(raw.actionUrl),
+    };
+  }
+
+  function parseTickets(value) {
+    return objects(value).map(raw => ({
+      id: text(raw.id) || "ticket_" + hashCode(text(raw.title)),
+      type: text(raw.type) || "other",
+      title: text(raw.title),
+      subtitle: text(raw.subtitle),
+      code: text(raw.code),
+      note: text(raw.note),
+      url: text(raw.url),
+      phone: text(raw.phone),
+    }));
+  }
+
+  // JSON 객체(또는 문자열)를 앱과 같은 필드/기본값의 여행 객체로 만든다.
+  function parseTrip(raw) {
+    let rawText;
+    if (typeof raw === "string") {
+      rawText = raw;
+      try {
+        raw = JSON.parse(raw);
+      } catch (error) {
+        throw new Error("여행 JSON을 읽지 못했습니다.");
+      }
+    } else {
+      rawText = JSON.stringify(raw);
+    }
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      throw new Error("여행 JSON 형식이 아닙니다.");
+    }
+    if (raw.items != null && !Array.isArray(raw.items)) {
+      throw new Error("여행의 일정(items)이 올바르지 않습니다.");
+    }
+    const items = parseItems(raw.items);
+    const title = text(raw.title);
+    if (!title.trim() && items.length === 0) {
+      throw new Error("여행 제목과 일정이 모두 없습니다.");
+    }
+
+    const declaredCats = objects(raw.categories).map(j => {
+      const key = text(j.key);
+      return { key, label: text(j.label) || key, glyph: text(j.glyph) || "·" };
+    });
+    let categories = declaredCats;
+    if (!categories.length) {
+      const seen = [];
+      categories = [];
+      items.forEach(item => {
+        if (seen.includes(item.cat)) return;
+        seen.push(item.cat);
+        categories.push({ key: item.cat, label: CAT_LABELS[item.cat.toUpperCase()] || item.cat, glyph: "·" });
+      });
+    }
+
+    let days = objects(raw.days).map(j => ({
+      index: intOr(j.index, 1),
+      date: text(j.date),
+      weekday: text(j.weekday),
+      headline: text(j.headline),
+      summary: text(j.summary),
+    }));
+    if (!days.length) {
+      const seen = [];
+      items.forEach(item => {
+        if (!seen.includes(item.day)) seen.push(item.day);
+      });
+      seen.sort((a, b) => a - b);
+      days = seen.map(day => ({ index: day, date: "", weekday: "", headline: "", summary: "" }));
+    }
+
+    const currency = text(raw.currency).trim().toUpperCase();
+    const unit = text(raw.currencyUnit) || unitFor(currency);
+    const id = text(raw.id) || "trip_" + Math.abs(hashCode(rawText));
+    rejectId(id);
+
+    const trip = {
+      id,
+      title: title || id,
+      place: text(raw.place),
+      dateRange: text(raw.dateRange),
+      startDate: text(raw.startDate),
+      endDate: text(raw.endDate),
+      stay: text(raw.stay),
+      currency,
+      currencySymbol: text(raw.currencySymbol).trim(),
+      currencyUnit: unit,
+      krwPerUnit: numOr(raw.krwPerUnit, 0),
+      timezone: text(raw.timezone).trim(),
+      languageCode: text(raw.languageCode).trim().toLowerCase(),
+      mapUrl: text(raw.mapUrl),
+      mapTitle: text(raw.mapTitle) || "내 지도",
+      mapNote: text(raw.mapNote),
+      categories,
+      filters: objects(raw.filters).map(j => ({ label: text(j.label), cats: stringList(j.cats) })),
+      days,
+      items,
+      spots: objects(raw.spots).map(j => ({
+        name: text(j.name) || text(j.title),
+        cat: text(j.cat) || "MISC",
+        day: intOr(j.day, 0),
+        whenText: text(j.whenText),
+        place: text(j.place),
+        route: text(j.route),
+        cost: intOrNull(j.cost),
+        memo: text(j.memo),
+        lat: numOrNull(j.lat),
+        lon: numOrNull(j.lon),
+      })),
+      reservations: objects(raw.reservations).map(j => ({
+        title: text(j.title),
+        badge: text(j.badge),
+        tone: text(j.tone) || "info",
+        code: text(j.code),
+        lines: stringList(j.lines),
+        phone: text(j.phone),
+      })),
+      tickets: parseTickets(raw.tickets),
+      checklist: objects(raw.checklist).map(j => ({
+        key: text(j.key) || "chk_" + hashCode(text(j.text)),
+        text: text(j.text),
+        due: text(j.due),
+      })),
+      sections: objects(raw.sections).map(parseSection),
+      guides: objects(raw.guides).map(parseSection),
+      costs: objects(raw.costs).map(j => ({
+        label: text(j.label),
+        amount: intOrNull(j.amount),
+        unit: text(j.unit) || unit,
+        note: text(j.note),
+      })),
+      costHeadline: text(raw.costHeadline),
+      costNotes: stringList(raw.costNotes),
+      showCards: objects(raw.showCards).map(j => ({
+        title: text(j.title),
+        japanese: text(j.japanese),
+        korean: text(j.korean),
+        reading: text(j.reading),
+      })),
+      packing: objects(raw.packing).map(j => ({
+        key: text(j.key) || "pack_" + hashCode(text(j.text)),
+        text: text(j.text),
+        due: text(j.due),
+      })),
+      emergency: objects(raw.emergency).map(j => ({
+        label: text(j.label),
+        number: text(j.number),
+        note: text(j.note),
+      })),
+      sources: text(raw.sources),
+      extra: {},
+    };
+
+    // 모르는 키는 그대로 보존해 내보낼 때 다시 넣는다.
+    const known = new Set([
+      "id", "title", "place", "dateRange", "startDate", "endDate", "stay", "currency",
+      "currencySymbol", "currencyUnit", "krwPerUnit", "timezone", "languageCode", "mapUrl",
+      "mapTitle", "mapNote", "categories", "filters", "days", "items", "spots", "reservations",
+      "tickets", "checklist", "sections", "guides", "costs", "costHeadline", "costNotes",
+      "showCards", "packing", "emergency", "sources",
+    ]);
+    Object.keys(raw).forEach(key => {
+      if (!known.has(key)) Object.defineProperty(trip.extra, key, {
+        value: raw[key], enumerable: true, writable: true, configurable: true,
+      });
+    });
+
+    return trip;
+  }
+
+  // 날짜 범위로 days 를 만든 빈 여행. id 는 영문/숫자/밑줄.
+  function newTrip({ title, place, startDate, endDate, currency, timezone, languageCode } = {}) {
+    const code = text(currency).trim().toUpperCase();
+    const id = "trip_" + Date.now().toString(36) + "_" + Math.floor(Math.random() * 1296).toString(36);
+    return {
+      id,
+      title: text(title) || text(place) || "새 여행",
+      place: text(place),
+      dateRange: shortRange(startDate, endDate),
+      startDate: text(startDate),
+      endDate: text(endDate),
+      stay: "",
+      currency: code,
+      currencySymbol: symbolOf({ currency: code }),
+      currencyUnit: unitFor(code),
+      krwPerUnit: 0,
+      timezone: text(timezone).trim(),
+      languageCode: text(languageCode).trim().toLowerCase(),
+      mapUrl: "",
+      mapTitle: "내 지도",
+      mapNote: "",
+      categories: [],
+      filters: [],
+      days: buildDays(startDate, endDate),
+      items: [],
+      spots: [],
+      reservations: [],
+      tickets: [],
+      checklist: [],
+      sections: [],
+      guides: [],
+      costs: [],
+      costHeadline: "",
+      costNotes: [],
+      showCards: [],
+      packing: [],
+      emergency: [],
+      sources: "",
+      extra: {},
+    };
+  }
+
+  function parseDate(value) {
+    const s = text(value);
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (!m) return null;
+    const date = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    if (date.getUTCFullYear() !== +m[1] || date.getUTCMonth() !== +m[2] - 1 || date.getUTCDate() !== +m[3]) return null;
+    return date;
+  }
+
+  function addDays(iso, n) {
+    const d = parseDate(iso);
+    if (!d) return iso;
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  }
+
+  function weekdayKo(iso) {
+    const d = parseDate(iso);
+    return d ? ["일", "월", "화", "수", "목", "금", "토"][d.getUTCDay()] : "";
+  }
+
+  function buildDays(startDate, endDate) {
+    const start = parseDate(startDate);
+    if (!start) return [{ index: 1, date: "", weekday: "", headline: "", summary: "" }];
+    const end = parseDate(endDate);
+    let count = 1;
+    if (end && end.getTime() >= start.getTime()) {
+      count = Math.round((end.getTime() - start.getTime()) / 86400000) + 1;
+    }
+    if (count < 1) count = 1;
+    if (count > 366) count = 366;
+    return Array.from({ length: count }, (_, i) => {
+      const date = addDays(text(startDate), i);
+      return { index: i + 1, date, weekday: weekdayKo(date), headline: "", summary: "" };
+    });
+  }
+
+  function shortRange(startDate, endDate) {
+    const s = parseDate(startDate);
+    if (!s) return "";
+    const left = `${s.getUTCMonth() + 1}.${String(s.getUTCDate()).padStart(2, "0")}`;
+    const e = parseDate(endDate);
+    if (!e || e.getTime() === s.getTime()) return left;
+    const right = `${e.getUTCMonth() + 1}.${String(e.getUTCDate()).padStart(2, "0")}`;
+    return `${left} – ${right}`;
+  }
+
+  // ---- TripExchange.kt ----------------------------------------------------
+
+  function categoryJson(cat) {
+    return { key: cat.key, label: cat.label, glyph: cat.glyph };
+  }
+
+  function dayJson(day) {
+    return { index: day.index, date: day.date, weekday: day.weekday, headline: day.headline, summary: day.summary };
+  }
+
+  function itemJson(item, withTogether) {
+    const json = {
+      id: item.id, day: item.day, time: item.time, cat: item.cat, title: item.title,
+      route: item.route, status: item.status, statusTone: item.statusTone, memo: item.memo,
+      mapQuery: item.mapQuery, durationMinutes: item.durationMinutes, isFixedTime: !!item.isFixedTime,
+      cost: item.cost == null ? null : item.cost,
+    };
+    if (item.lat != null) json.lat = item.lat;
+    if (item.lon != null) json.lon = item.lon;
+    if (withTogether && item.together) {
+      json.together = true;
+      if (item.togetherMates && item.togetherMates.length) json.togetherMates = item.togetherMates;
+    }
+    return json;
+  }
+
+  function spotJson(spot) {
+    const json = {
+      name: spot.name, cat: spot.cat, day: spot.day, whenText: spot.whenText, place: spot.place,
+      route: spot.route, memo: spot.memo, cost: spot.cost == null ? null : spot.cost,
+    };
+    if (spot.lat != null) json.lat = spot.lat;
+    if (spot.lon != null) json.lon = spot.lon;
+    return json;
+  }
+
+  function ticketJson(ticket) {
+    return {
+      id: ticket.id, type: ticket.type, title: ticket.title, subtitle: ticket.subtitle,
+      code: ticket.code, note: ticket.note, url: ticket.url, phone: ticket.phone,
+    };
+  }
+
+  function reservationJson(reservation) {
+    return {
+      title: reservation.title, badge: reservation.badge, tone: reservation.tone,
+      code: reservation.code, lines: reservation.lines, phone: reservation.phone,
+    };
+  }
+
+  function sectionJson(section) {
+    return {
+      title: section.title, kicker: section.kicker, bullets: section.bullets,
+      action: section.action, actionLabel: section.actionLabel, actionUrl: section.actionUrl,
+    };
+  }
+
+  function checklistJson(item) {
+    return { key: item.key, text: item.text, due: item.due };
+  }
+
+  function costJson(row) {
+    return { label: row.label, amount: row.amount == null ? null : row.amount, unit: row.unit, note: row.note };
+  }
+
+  function filterJson(filter) {
+    return { label: filter.label, cats: filter.cats };
+  }
+
+  // 앱의 currentJson 과 같은 모양(xoRoundTrip 포함)의 JSON 객체. 앱이 다시 불러올 수 있다.
+  function exportTrip(trip, items, tickets) {
+    const out = {
+      ...trip.extra,
+      schemaVersion: 1,
+      id: trip.id,
+      title: trip.title,
+      place: trip.place,
+      dateRange: trip.dateRange,
+      startDate: trip.startDate,
+      endDate: trip.endDate,
+      stay: trip.stay,
+      currencyUnit: trip.currencyUnit,
+      krwPerUnit: round2(trip.krwPerUnit),
+      currency: trip.currency,
+      currencySymbol: trip.currencySymbol,
+      timezone: trip.timezone,
+      languageCode: trip.languageCode,
+      mapUrl: trip.mapUrl,
+      mapTitle: trip.mapTitle,
+      mapNote: trip.mapNote,
+      categories: arr(trip.categories).map(categoryJson),
+      days: arr(trip.days).filter(day => items.some(item => item.day === day.index)).map(dayJson),
+      items: items.map(item => itemJson(item, true)),
+      spots: arr(trip.spots).map(spotJson),
+      reservations: arr(trip.reservations).map(reservationJson),
+      tickets: tickets.map(ticketJson),
+      checklist: arr(trip.checklist).map(checklistJson),
+      sections: arr(trip.sections).map(sectionJson),
+      guides: arr(trip.guides).map(sectionJson),
+      costs: arr(trip.costs).map(costJson),
+      costHeadline: trip.costHeadline,
+      costNotes: arr(trip.costNotes),
+      showCards: arr(trip.showCards),
+      packing: arr(trip.packing).map(checklistJson),
+      emergency: arr(trip.emergency),
+      sources: trip.sources,
+      filters: arr(trip.filters).map(filterJson),
+      xoRoundTrip: "xo-trip-roundtrip/1",
+      guide: "이 JSON은 XO Trip의 일정 원본입니다. items(와 days)만 고쳐서, 설명 없이 JSON 하나로만 돌려주세요. " +
+        "고치지 않은 일정은 그대로 두고, 새 일정은 id를 새로 붙이세요. together 는 메이트와 함께하는 일정 표시이니 함부로 지우지 마세요.",
+    };
+    return out;
+  }
+
+  // ---- ScheduleState.kt ---------------------------------------------------
+
+  // 첫 일정 또는 고정 시간부터 duration+buffer 로 이어서 시간을 다시 매긴다.
+  function recalculate(items, day) {
+    let cursor = null;
+    return items.map(item => {
+      if (item.day !== day) return item;
+      const own = parseTime(item.time);
+      const fixed = item.isFixedTime ? own : null;
+      const start = fixed != null ? fixed : (cursor != null ? cursor : (own != null ? own : 9 * 60));
+      const gap = bufferAfter(item.cat);
+      cursor = start + (item.durationMinutes || defaultDuration(item.cat)) + gap;
+      return { ...item, time: formatTime(start) };
+    });
+  }
+
+  // 그날 안에서 from → to 로 순서를 옮긴다. 모두 새 배열을 돌려준다.
+  function reorder(items, day, fromIndex, toIndex) {
+    const dayItems = items.filter(item => item.day === day);
+    if (fromIndex < 0 || fromIndex >= dayItems.length || toIndex < 0 || toIndex >= dayItems.length || fromIndex === toIndex) {
+      return items.slice();
+    }
+    const reordered = dayItems.slice();
+    const moved = reordered.splice(fromIndex, 1)[0];
+    reordered.splice(toIndex, 0, moved);
+    let slot = 0;
+    return items.map(item => (item.day === day ? reordered[slot++] : item));
+  }
+
+  // 앱처럼 대상 날 맨 뒤로 옮긴다.
+  function moveToDay(items, id, newDay) {
+    const index = items.findIndex(item => item.id === id);
+    if (index < 0) return items.slice();
+    const moved = { ...items[index], day: newDay };
+    const rest = items.slice();
+    rest.splice(index, 1);
+    let last = -1;
+    for (let i = 0; i < rest.length; i++) if (rest[i].day === newDay) last = i;
+    if (last >= 0) rest.splice(last + 1, 0, moved);
+    else rest.push(moved);
+    return rest;
+  }
+
+  // 그날 마지막 일정 뒤에 더한다.
+  function addItem(items, item) {
+    const next = items.slice();
+    let last = -1;
+    for (let i = 0; i < next.length; i++) if (next[i].day === item.day) last = i;
+    if (last >= 0) next.splice(last + 1, 0, item);
+    else next.push(item);
+    return next;
+  }
+
+  // 같은 날이면 자리 유지, 다른 날이면 그날 맨 뒤로.
+  function updateItem(items, item) {
+    const index = items.findIndex(entry => entry.id === item.id);
+    if (index < 0) return items.slice();
+    if (items[index].day === item.day) {
+      const next = items.slice();
+      next[index] = item;
+      return next;
+    }
+    const rest = items.slice();
+    rest.splice(index, 1);
+    let last = -1;
+    for (let i = 0; i < rest.length; i++) if (rest[i].day === item.day) last = i;
+    if (last >= 0) rest.splice(last + 1, 0, item);
+    else rest.push(item);
+    return rest;
+  }
+
+  function removeItem(items, id) {
+    return items.filter(item => item.id !== id);
+  }
+
+  // ---- DayRoute.kt --------------------------------------------------------
+
+  const MAX_STOPS_PER_SEGMENT = 5;
+
+  function segmentOf(stops) {
+    const origin = stops[0];
+    const destination = stops[stops.length - 1];
+    const waypoints = stops.slice(1, -1);
+    let url = "https://www.google.com/maps/dir/?api=1&origin=" + encodeURIComponent(origin.query) +
+      "&destination=" + encodeURIComponent(destination.query);
+    if (waypoints.length) url += "&waypoints=" + waypoints.map(stop => encodeURIComponent(stop.query)).join("%7C");
+    return { from: origin.number, to: destination.number, url };
+  }
+
+  // 그날 일정을 시간순·취소 제외로 이은 구글 지도 경로(5곳씩 끝점 공유).
+  function daySegments(items, day) {
+    const sorted = items
+      .filter(item => item.day === day && item.status !== "취소")
+      .map((item, originalIndex) => ({ item, originalIndex }))
+      .sort((a, b) => {
+        const left = parseTime(a.item.time);
+        const right = parseTime(b.item.time);
+        return (left == null ? Infinity : left) - (right == null ? Infinity : right) || a.originalIndex - b.originalIndex;
+      })
+      .map(entry => entry.item);
+
+    const stops = [];
+    sorted.forEach((item, index) => {
+      const query = item.lat != null && item.lon != null
+        ? `${item.lat},${item.lon}`
+        : text(item.mapQuery);
+      if (!query) return;
+      stops.push({ number: index + 1, label: item.title, query });
+    });
+
+    const segments = [];
+    if (stops.length >= 2) {
+      let start = 0;
+      while (start < stops.length - 1) {
+        const end = Math.min(start + MAX_STOPS_PER_SEGMENT - 1, stops.length - 1);
+        segments.push(segmentOf(stops.slice(start, end + 1)));
+        start = end;
+      }
+    }
+    return { stops, segments };
+  }
+
+  // 한 곳 검색 링크.
+  function mapUrl(item) {
+    const query = text(item.mapQuery) || text(item.title);
+    return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(query);
+  }
+
+  // ---- MateShare.kt -------------------------------------------------------
+
+  const PRIVATE_WORDS = [
+    "마운자로", "클리닉", "병원", "진료", "처방", "약국", "의원", "치료", "수술", "주사",
+    "개인", "정산", "지출", "카드값",
+  ];
+  const PRIVATE_CATS = new Set(["MED", "HEALTH", "PRIVATE", "PERSONAL"]);
+
+  function sharedWith(item, mate) {
+    return item.together === true && (!item.togetherMates || !item.togetherMates.length || item.togetherMates.includes(mate));
+  }
+
+  function isPrivate(item) {
+    if (PRIVATE_CATS.has(item.cat)) return true;
+    const value = stripEmoji([item.title, item.memo, item.route].join(" "));
+    return PRIVATE_WORDS.some(word => value.includes(word));
+  }
+
+  function isAvailableForShare(item, mate) {
+    return !isPrivate(item) && (!item.together || sharedWith(item, mate));
+  }
+
+  function pickableItems(items, mate) {
+    return items.filter(item => isAvailableForShare(item, mate));
+  }
+
+  function shareableItems(items, mate, selectedIds) {
+    if (selectedIds == null) return items.filter(item => sharedWith(item, mate) && !isPrivate(item));
+    const set = selectedIds instanceof Set ? selectedIds : new Set(selectedIds);
+    return items.filter(item => set.has(item.id) && isAvailableForShare(item, mate));
+  }
+
+  function matches(item, spot) {
+    const name = text(spot.name).trim();
+    if (!name) return false;
+    const title = stripEmoji(item.title);
+    const query = stripEmoji(item.mapQuery);
+    return title.includes(name) || query.includes(name) || (title.length >= 4 && name.includes(title.slice(0, 8)));
+  }
+
+  function isPrivateReservation(reservation) {
+    const value = text(reservation.title) + " " + stringList(reservation.lines).join(" ");
+    return PRIVATE_WORDS.some(word => value.includes(word));
+  }
+
+  function slugOf(mate) {
+    const slug = text(mate).toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12);
+    return slug || Math.abs(hashCode(mate)).toString(36);
+  }
+
+  // 앱의 TripExchange.mateJson 과 같은 모양(xoShare 포함). 공유할 일정이 없으면 null.
+  function mateJson(trip, items, tickets, mate, selectedIds) {
+    const shared = shareableItems(items, mate, selectedIds);
+    if (!shared.length) return null;
+    const spots = arr(trip.spots).filter(spot => shared.some(item => matches(item, spot)));
+    const flights = arr(tickets).filter(ticket => ticket.type === "flight");
+    const reservations = arr(trip.reservations).filter(reservation =>
+      !isPrivateReservation(reservation) &&
+      shared.some(item => stripEmoji([item.title, item.memo].join(" ")).includes(stripEmoji(text(reservation.title)).trim())));
+    return {
+      schemaVersion: 1,
+      xoShare: "xo-trip-mate/1",
+      sharedWith: mate,
+      id: trip.id + "-mate-" + slugOf(mate),
+      title: (trip.title || trip.place) + " · " + mate + " 함께",
+      place: trip.place,
+      dateRange: trip.dateRange,
+      startDate: trip.startDate,
+      endDate: trip.endDate,
+      stay: trip.stay,
+      currencyUnit: trip.currencyUnit,
+      krwPerUnit: round2(trip.krwPerUnit),
+      categories: arr(trip.categories).filter(cat => shared.some(item => item.cat === cat.key)).map(categoryJson),
+      days: arr(trip.days).filter(day => shared.some(item => item.day === day.index)).map(dayJson),
+      items: shared.map(item => itemJson(item, false)),
+      spots: spots.map(spotJson),
+      tickets: flights.map(ticketJson),
+      reservations: reservations.map(reservationJson),
+      note: `${mate}님과 함께하는 일정만 모았습니다. 개인 일정·쇼핑 목록·장부는 담기지 않았습니다.`,
+    };
+  }
+
+  // ---- TripWebLink.kt -----------------------------------------------------
+
+  const BASE = "https://zzozzi-rgb.github.io/Xo-trip-share/";
+  const SAFE_LENGTH = 8000;
+
+  const SENSITIVE_MEMO = /(여권|passport|예약번호|booking|pnr|처방|처방전|병원|클리닉|의원|진료|주사|마운자로|약국|복용|카드|visa|mastercard|잔액|승인|결제|수령)/i;
+
+  function sanitizeMemo(value) {
+    return String(value ?? "").split("\n")
+      .filter(line => !SENSITIVE_MEMO.test(line))
+      .join("\n")
+      .trim();
+  }
+
+  function redactSensitive(value) {
+    let out = String(value ?? "");
+    out = out.replace(/(여권\s*(?:번호)?\s*[:：]?\s*)[A-Z0-9-]{5,}/gi, (match, head) => head + "••••");
+    out = out.replace(/((?:예약|booking)\s*(?:번호|코드|ref)?\s*[:：]?\s*)[A-Z0-9-]{5,}/gi, (match, head) => head + "••••");
+    out = out.replace(/(PNR\s*[:：]?\s*)[A-Z0-9]{5,}/gi, (match, head) => head + "••••");
+    out = out.replace(/\b[A-Z]\d{3}[A-Z]\d{4}\b/g, "••••");
+    out = out.replace(/\b[A-Z]{1,2}\d{7,9}\b/g, "••••");
+    return out;
+  }
+
+  function putText(target, key, value) {
+    const out = redactSensitive(text(value).trim());
+    if (out) target[key] = out;
+  }
+
+  // 뷰어가 읽는 필드만 담은 문서.
+  function documentJson(trip, items, tickets, title) {
+    const root = {};
+    putText(root, "id", trip.id);
+    putText(root, "title", title);
+    putText(root, "place", trip.place);
+    putText(root, "dateRange", trip.dateRange);
+    putText(root, "startDate", trip.startDate);
+    putText(root, "endDate", trip.endDate);
+    putText(root, "stay", trip.stay);
+    putText(root, "currency", trip.currency);
+    putText(root, "currencySymbol", symbolOf(trip));
+    putText(root, "currencyUnit", trip.currencyUnit);
+    if (trip.krwPerUnit > 0) root.krwPerUnit = round2(trip.krwPerUnit);
+
+    const days = arr(trip.days).filter(day => items.some(item => item.day === day.index)).map(day => {
+      const json = { index: day.index };
+      putText(json, "date", day.date);
+      putText(json, "weekday", day.weekday);
+      putText(json, "headline", day.headline);
+      putText(json, "summary", day.summary);
+      return json;
+    });
+    if (days.length) root.days = days;
+
+    root.items = items.map(item => {
+      const json = {};
+      putText(json, "id", item.id);
+      json.day = item.day;
+      putText(json, "time", item.time);
+      putText(json, "cat", item.cat);
+      putText(json, "title", item.title);
+      putText(json, "route", item.route);
+      putText(json, "memo", sanitizeMemo(item.memo));
+      if (item.cost != null && item.cost > 0) json.cost = item.cost;
+      putText(json, "status", item.status);
+      if (item.statusTone && item.statusTone !== "none") json.statusTone = item.statusTone;
+      if (item.lat != null && item.lon != null) {
+        json.lat = item.lat;
+        json.lon = item.lon;
+      } else {
+        putText(json, "mapQuery", item.mapQuery);
+      }
+      if (item.together) json.together = true;
+      return json;
+    });
+
+    if (tickets.length) {
+      root.tickets = tickets.map(ticket => {
+        const json = {};
+        putText(json, "type", ticket.type);
+        putText(json, "title", ticket.title);
+        putText(json, "subtitle", ticket.subtitle);
+        if (/^https?:\/\//.test(text(ticket.url))) json.url = text(ticket.url);
+        return json;
+      });
+    }
+    return root;
+  }
+
+  function base64Url(bytes) {
+    let binary = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  async function deflateRaw(bytes) {
+    const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+
+  async function buildLink(trip, items, tickets, title) {
+    const doc = documentJson(trip, items, tickets, title);
+    const bytes = new TextEncoder().encode(JSON.stringify(doc));
+    const plain = "p" + base64Url(bytes);
+    let packed = plain;
+    let compressed = false;
+    if (typeof CompressionStream === "function") {
+      try {
+        const z = "z" + base64Url(await deflateRaw(bytes));
+        if (z.length <= plain.length) {
+          packed = z;
+          compressed = true;
+        }
+      } catch (error) {
+        // 압축 실패 시 평문으로.
+      }
+    }
+    const url = BASE + "#d=" + packed;
+    return {
+      url,
+      length: url.length,
+      tooLong: url.length > SAFE_LENGTH,
+      itemCount: items.length,
+      dayCount: new Set(items.map(item => item.day)).size,
+      compressed,
+    };
+  }
+
+  // 여행 전체를 뷰어 링크로(쿠폰 티켓 제외).
+  async function webLink(trip, items, tickets, title) {
+    if (!items.length) return null;
+    return buildLink(trip, items, arr(tickets).filter(ticket => ticket.type !== "coupon"), title || trip.title);
+  }
+
+  // 메이트 공유 일정 + 항공 티켓만 담은 링크. 서버 업로드는 하지 않는다.
+  async function mateLink(trip, items, tickets, mate, selectedIds) {
+    const shared = shareableItems(items, mate, selectedIds);
+    if (!shared.length) return null;
+    return buildLink(trip, shared, arr(tickets).filter(ticket => ticket.type === "flight"), `${trip.title} · ${mate} 함께`);
+  }
+
+  // ---- Shop.kt ------------------------------------------------------------
+
+  function taxFreeRule(currency) {
+    switch ((currency || "").toUpperCase()) {
+      case "JPY": return { minimum: 5000, percent: 10 };
+      case "EUR": return { minimum: 100, percent: 12 };
+      case "THB": return { minimum: 2000, percent: 7 };
+      default: return { minimum: 2147483647, percent: 0 };
+    }
+  }
+
+  function isTaxFree(amount, currency) {
+    return (currency || "").toUpperCase() !== "KRW" && amount >= taxFreeRule(currency).minimum;
+  }
+
+  function refundOf(amount, currency) {
+    if (!isTaxFree(amount, currency)) return 0;
+    return Math.floor(amount * taxFreeRule(currency).percent / 100);
+  }
+
+  // wishlist 행 정규화(Shop.kt 의 WishItem 필드).
+  function normalizeWish(row) {
+    const r = row && typeof row === "object" ? row : {};
+    return {
+      id: text(r.id) || "wish_" + hashCode(text(r.name)),
+      name: text(r.name),
+      yen: intOr(r.yen, 0),
+      shop: text(r.shop),
+      purchased: r.purchased === true,
+      paidYen: intOr(r.paidYen, 0),
+    };
+  }
+
+  // 면세 장부 행 정규화(Shop.kt 의 DutyItem 필드).
+  function normalizeDuty(row) {
+    const r = row && typeof row === "object" ? row : {};
+    return {
+      id: text(r.id) || "duty_" + hashCode(text(r.name)),
+      name: text(r.name),
+      yen: intOr(r.yen, 0),
+      refunded: r.refunded === true,
+      cabin: r.cabin !== false,
+      payment: r.payment === "cash" ? "cash" : "card",
+      date: text(r.date),
+      currency: /^[A-Z]{3}$/.test(text(r.currency)) ? text(r.currency).toUpperCase() : "JPY",
+    };
+  }
+
+  // ---- 다음 일정 · 금액 ---------------------------------------------------
+
+  function dateInZone(date, timezone) {
+    const options = { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+    let parts;
+    try {
+      parts = new Intl.DateTimeFormat("en-CA", { ...options, timeZone: timezone || undefined }).formatToParts(date);
+    } catch (error) {
+      parts = new Intl.DateTimeFormat("en-CA", options).formatToParts(date);
+    }
+    const fields = {};
+    parts.forEach(part => { fields[part.type] = part.value; });
+    return { date: `${fields.year}-${fields.month}-${fields.day}`, minutes: Number(fields.hour) * 60 + Number(fields.minute) };
+  }
+
+  // 여행 시간대 기준 다음 일정.
+  function nextStop(trip, items, doneIds, now = new Date()) {
+    const done = new Set(doneIds || []);
+    const local = dateInZone(now, trip.timezone);
+    const start = Date.parse(trip.startDate);
+    if (Number.isNaN(start)) {
+      return items.find(item => item.status !== "취소" && !done.has(item.id));
+    }
+    const elapsed = (Date.parse(local.date) - start) / 86400000;
+    if (trip.endDate && local.date > trip.endDate) return undefined;
+    return items.filter(item => {
+      if (item.status === "취소" || done.has(item.id)) return false;
+      const delta = item.day - 1 - elapsed;
+      const minutes = parseTime(item.time);
+      return delta > 0 || (delta === 0 && (minutes == null ? Infinity : minutes) >= local.minutes);
+    }).sort((left, right) =>
+      left.day - right.day ||
+      (parseTime(left.time) == null ? Infinity : parseTime(left.time)) - (parseTime(right.time) == null ? Infinity : parseTime(right.time))
+    )[0];
+  }
+
+  // currencySymbol 또는 currencyUnit 으로 금액 표시.
+  function money(amount, trip) {
+    if (amount == null) return "";
+    if (amount === 0) return "무료";
+    const sign = symbolOf(trip);
+    if (sign) return sign + formatNum(amount);
+    if (!trip.currencyUnit) return formatNum(amount);
+    return formatNum(amount) + trip.currencyUnit;
+  }
+
+  // krwPerUnit > 0 이면 원화 환산 문자열.
+  function krw(amount, trip) {
+    if (amount == null || amount <= 0 || !(trip.krwPerUnit > 0) || trip.currencyUnit === "원") return "";
+    return "약 " + formatNum(Math.round(amount * trip.krwPerUnit)) + "원";
+  }
+
+  return {
+    parseTrip,
+    exportTrip,
+    newTrip,
+    defaultDuration,
+    bufferAfter,
+    parseTime,
+    formatTime,
+    recalculate,
+    reorder,
+    moveToDay,
+    addItem,
+    updateItem,
+    removeItem,
+    daySegments,
+    mapUrl,
+    isPrivate,
+    pickableItems,
+    shareableItems,
+    mateJson,
+    webLink,
+    mateLink,
+    taxFreeRule,
+    isTaxFree,
+    refundOf,
+    normalizeWish,
+    normalizeDuty,
+    nextStop,
+    money,
+    krw,
+  };
+})();
