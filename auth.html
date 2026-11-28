@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#F6F1E7">
+  <meta name="robots" content="noindex">
+  <title>XO Trip 로그인</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="cloud.js"></script>
+</head>
+<body>
+  <main class="auth-main">
+    <div class="auth-card card">
+      <div class="brand" aria-hidden="true">
+        <span class="brand-mark">XO</span>
+        <span class="brand-name">XO <b>TRIP</b></span>
+      </div>
+      <p class="auth-status" id="auth-status">로그인을 확인하는 중…</p>
+      <a class="button auth-continue" href="./" id="auth-continue" hidden>이 브라우저에서 계속</a>
+    </div>
+  </main>
+  <script>
+    (async () => {
+      const status = document.getElementById("auth-status");
+      const continueBtn = document.getElementById("auth-continue");
+
+      function show(text) {
+        status.textContent = text;
+        continueBtn.hidden = false;
+      }
+
+      // cloud.js 는 defer 로 로드되므로 이 인라인 스크립트가 먼저 실행된다 — 준비를 기다린다.
+      let cloud = globalThis.XO_CLOUD;
+      for (let i = 0; !cloud && i < 200; i++) {
+        await new Promise(r => setTimeout(r, 25));
+        cloud = globalThis.XO_CLOUD;
+      }
+      if (!cloud) {
+        status.textContent = "로그인 모듈을 불러오지 못했습니다. 앱으로 돌아가 다시 시도해 주세요.";
+        continueBtn.hidden = false;
+        return;
+      }
+
+      // PKCE 복귀 — 코드·오류는 쿼리에 붙어 돌아온다(일부 흐름은 해시로 주기도 한다).
+      const query = new URLSearchParams(location.search);
+      const frag = new URLSearchParams(location.hash.replace(/^#/, ""));
+      const h = query.get("h") || "";
+      const code = query.get("code") || frag.get("code") || "";
+      const err = query.get("error_description") || frag.get("error_description") ||
+        query.get("error") || frag.get("error") || "";
+
+      try {
+        if (err) {
+          show("로그인하지 못했어요: " + err.slice(0, 200));
+          return;
+        }
+        if (!code || !h) {
+          show("로그인을 마치지 못했습니다. 앱으로 돌아가 다시 시도해 주세요.");
+          return;
+        }
+
+        const pending = cloud.pendingSocialLogin();
+        if (pending && pending.handoffId === h) {
+          // 이 브라우저가 로그인을 시작했다 — verifier 로 바로 교환한다.
+          await cloud.completeSocialLogin(code);
+          status.textContent = "로그인됐습니다";
+          continueBtn.hidden = true;
+          // window.open 으로 열린 창이면 닫는다(연 쪽은 storage/focus 이벤트로 알아챈다).
+          if (window.opener) { try { window.close(); } catch {} }
+          setTimeout(() => { location.replace("./"); }, 800);
+          return;
+        }
+
+        // 다른 브라우저(예: 아이폰 홈 화면 앱 밖 Safari)에서 끝났다 — 코드를 서버에 맡긴다.
+        await cloud.putHandoff(h, code);
+        show("로그인을 마쳤어요. 홈 화면의 XO Trip 앱으로 돌아가세요.");
+      } catch (e) {
+        show("로그인하지 못했어요: " + ((e && e.message) || "잠시 후 다시 시도해 주세요."));
+      }
+    })();
+  </script>
+</body>
+</html>

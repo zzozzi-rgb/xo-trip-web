@@ -161,6 +161,19 @@ globalThis.XO_MODEL = (() => {
     return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
   }
 
+  // 00:00–04:59 는 그날 23:59 뒤의 심야로 본다. 하루 안 정렬용 분.
+  function itemMinutes(item) {
+    const minutes = parseTime(item && item.time);
+    if (minutes == null) return null;
+    return minutes < 300 ? minutes + 1440 : minutes;
+  }
+
+  // 여행 시작 자정 기준 절대 분. 심야는 다음 날 새벽으로 넘긴다.
+  function itemAbsMinutes(item) {
+    const minutes = itemMinutes(item);
+    return minutes == null ? null : (intOr(item.day, 1) - 1) * 1440 + minutes;
+  }
+
   // ---- TripJson.kt --------------------------------------------------------
 
   function parseItem(raw) {
@@ -670,8 +683,8 @@ globalThis.XO_MODEL = (() => {
       .filter(item => item.day === day && item.status !== "취소")
       .map((item, originalIndex) => ({ item, originalIndex }))
       .sort((a, b) => {
-        const left = parseTime(a.item.time);
-        const right = parseTime(b.item.time);
+        const left = itemMinutes(a.item);
+        const right = itemMinutes(b.item);
         return (left == null ? Infinity : left) - (right == null ? Infinity : right) || a.originalIndex - b.originalIndex;
       })
       .map(entry => entry.item);
@@ -929,6 +942,88 @@ globalThis.XO_MODEL = (() => {
     return buildLink(trip, shared, arr(tickets).filter(ticket => ticket.type === "flight"), `${trip.title} · ${mate} 함께`);
   }
 
+  // ---- Trip.kt 표시 도우미 -------------------------------------------------
+
+  function languageOf(trip) {
+    if (trip.languageCode) return trip.languageCode.trim().toLowerCase();
+    switch ((trip.currency || "").toUpperCase()) {
+      case "JPY": return "ja";
+      case "THB": return "th";
+      case "EUR": return "fr";
+      case "VND": return "vi";
+      case "CNY": case "TWD": case "HKD": return "zh";
+      case "USD": case "GBP": case "AUD": case "SGD": return "en";
+    }
+    const haystack = `${trip.place} ${trip.title}`;
+    if (/도쿄|東京|오사카|일본/i.test(haystack) || /tokyo|japan/i.test(haystack)) return "ja";
+    if (/파리/i.test(haystack) || /paris/i.test(haystack)) return "fr";
+    if (/방콕|bangkok|태국/i.test(haystack)) return "th";
+    if (trip.currencyUnit === "엔") return "ja";
+    return "";
+  }
+
+  function languageButtonLabel(trip) {
+    switch (languageOf(trip)) {
+      case "ja": return "일본어";
+      case "en": return "영어";
+      case "th": return "태국어";
+      case "fr": return "프랑스어";
+      default: return "현지어";
+    }
+  }
+
+  function languageLabel(trip) {
+    switch (languageOf(trip)) {
+      case "ja": return "일본어";
+      case "en": return "영어";
+      case "fr": return "프랑스어";
+      case "th": return "태국어";
+      case "zh": return "중국어";
+      case "vi": return "베트남어";
+      case "es": return "스페인어";
+      case "de": return "독일어";
+      case "it": return "이탈리아어";
+      default: return "현지어";
+    }
+  }
+
+  // 여행 전·중·후. 날짜를 읽을 수 없으면 "NONE".
+  function tripPhase(trip) {
+    const start = parseDate(trip.startDate);
+    if (!start) return "NONE";
+    const end = parseDate(trip.endDate) || start;
+    const today = parseDate(dateInZone(new Date(), trip.timezone).date);
+    if (!today) return "NONE";
+    if (today < start) return "BEFORE";
+    if (today > end) return "AFTER";
+    return "DURING";
+  }
+
+  function ddayLabel(trip) {
+    const start = parseDate(trip.startDate);
+    if (!start) return "";
+    const end = parseDate(trip.endDate) || start;
+    const today = parseDate(dateInZone(new Date(), trip.timezone).date);
+    if (!today) return "";
+    if (today < start) return "D-" + Math.round((start - today) / 86400000);
+    if (today > end) return "여행 종료";
+    return (Math.round((today - start) / 86400000) + 1) + "일차";
+  }
+
+  function shortDateRange(trip) {
+    const start = parseDate(trip.startDate);
+    if (!start) return trip.dateRange;
+    const end = parseDate(trip.endDate);
+    if (!end) return trip.dateRange;
+    const left = `${start.getUTCMonth() + 1}.${String(start.getUTCDate()).padStart(2, "0")}`;
+    const right = `${end.getUTCMonth() + 1}.${String(end.getUTCDate()).padStart(2, "0")}`;
+    return `${left} – ${right}`;
+  }
+
+  function headerLine(trip) {
+    return [trip.place, trip.dateRange].filter(value => value && value.trim()).join(" · ");
+  }
+
   // ---- Shop.kt ------------------------------------------------------------
 
   function taxFreeRule(currency) {
@@ -992,25 +1087,26 @@ globalThis.XO_MODEL = (() => {
     return { date: `${fields.year}-${fields.month}-${fields.day}`, minutes: Number(fields.hour) * 60 + Number(fields.minute) };
   }
 
-  // 여행 시간대 기준 다음 일정.
+  // 여행 시간대 기준 다음 일정. 00:00–04:59 는 그날의 심야로 본다.
   function nextStop(trip, items, doneIds, now = new Date()) {
     const done = new Set(doneIds || []);
+    const active = items.filter(item =>
+      item.status !== "취소" && item.status !== "완료" && !done.has(item.id));
     const local = dateInZone(now, trip.timezone);
     const start = Date.parse(trip.startDate);
     if (Number.isNaN(start)) {
-      return items.find(item => item.status !== "취소" && !done.has(item.id));
+      return active.slice().sort((left, right) => (itemAbsMinutes(left) ?? Infinity) - (itemAbsMinutes(right) ?? Infinity))[0];
     }
     const elapsed = (Date.parse(local.date) - start) / 86400000;
     if (trip.endDate && local.date > trip.endDate) return undefined;
-    return items.filter(item => {
-      if (item.status === "취소" || done.has(item.id)) return false;
-      const delta = item.day - 1 - elapsed;
-      const minutes = parseTime(item.time);
-      return delta > 0 || (delta === 0 && (minutes == null ? Infinity : minutes) >= local.minutes);
-    }).sort((left, right) =>
-      left.day - right.day ||
-      (parseTime(left.time) == null ? Infinity : parseTime(left.time)) - (parseTime(right.time) == null ? Infinity : parseTime(right.time))
-    )[0];
+    const nowAbs = elapsed * 1440 + local.minutes;
+    const upcoming = active
+      .map(item => ({ item, abs: itemAbsMinutes(item) }))
+      .filter(entry => entry.abs != null && entry.abs >= nowAbs)
+      .sort((left, right) => left.abs - right.abs);
+    if (upcoming.length) return upcoming[0].item;
+    // 시간 없는 일정만 남았으면 오늘 이후 날짜의 첫 일정.
+    return active.find(item => itemMinutes(item) == null && item.day - 1 >= elapsed);
   }
 
   // currencySymbol 또는 currencyUnit 으로 금액 표시.
@@ -1031,12 +1127,24 @@ globalThis.XO_MODEL = (() => {
 
   return {
     parseTrip,
+    parseItem,
+    itemJson,
     exportTrip,
     newTrip,
+    languageOf,
+    languageButtonLabel,
+    languageLabel,
+    tripPhase,
+    ddayLabel,
+    shortDateRange,
+    headerLine,
     defaultDuration,
     bufferAfter,
     parseTime,
     formatTime,
+    itemMinutes,
+    itemAbsMinutes,
+    dateInZone,
     recalculate,
     reorder,
     moveToDay,

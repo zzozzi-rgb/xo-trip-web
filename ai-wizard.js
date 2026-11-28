@@ -1,0 +1,727 @@
+"use strict";
+
+const aiWizard = (() => {
+  const draftKey = "xo-trip-ai-wizard";
+  const pendingKey = "xo-trip-ai-pending";
+  const introKey = "xo-trip-ai-intro";
+  const correction = "위 규칙에 맞는 일정 데이터만 보내 주세요. 설명이나 인사말은 빼 주세요.";
+  const pasteHint = "AI 답변 전체를 복사한 뒤 붙여넣어 주세요.";
+  const formatError = "일정을 읽을 수 없어요. 아래 문구를 복사해 AI에게 다시 보내 주세요.";
+  const family = "가족(아이 동반)";
+  const groups = ["기본", "스타일", "취향", "예약·조건", "확인"];
+  const choices = {
+    companion: ["누구와", false, ["혼자", "연인", "친구", family, "부모님과", "단체"]],
+    density: ["일정 밀도", false, ["여유롭게", "보통", "빡빡하게"]],
+    rhythm: ["하루 리듬", false, ["아침형", "보통", "늦게 시작 · 밤 늦게까지"]],
+    transport: ["이동 수단", true, ["대중교통", "택시 위주", "렌터카", "도보 위주"]],
+    walking: ["걷기", false, ["많이 걸어도 OK", "하루 1만 보 이하", "최소한으로"]],
+    budget: ["예산", false, ["알뜰", "보통", "여유", "럭셔리"]],
+    interests: ["관심사", true, ["맛집", "카페·디저트", "쇼핑", "건축", "역사·문화", "미술관·박물관", "자연·공원", "야경", "온천", "테마파크", "사진 명소", "애니·서브컬처", "공연·스포츠", "술·바"]],
+    food: ["음식", true, ["현지 대표 음식", "미슐랭·고급", "노포·로컬", "채식", "할랄"]],
+    shopping: ["쇼핑", true, ["면세점", "드럭스토어", "명품·브랜드", "빈티지·중고", "전자·카메라", "기념품", "상관없음"], "상관없음"],
+    atmosphere: ["분위기", false, ["유명 명소 위주", "반반", "현지인 동네 위주"]],
+    access: ["배려", true, ["유모차", "휠체어", "어르신 휴식 자주", "해당 없음"], "해당 없음"],
+    weather: ["날씨", false, ["비 오는 날 대안 포함", "필요 없음"]],
+  };
+
+  function read(key) {
+    try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+  }
+
+  function write(key, value) {
+    try {
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, JSON.stringify(value));
+    } catch {}
+  }
+
+  let draft = read(draftKey) || {};
+  let pending = read(pendingKey);
+  let wizard, sheet, scroller, progress, footer;
+  let view = "form";
+  let returnFocus;
+  let sheetDismiss;
+  let sending = false;
+  let resumeTimer;
+  let lastRead = -Infinity;
+  let reading = false;
+
+  function setPending(value) {
+    pending = value;
+    write(pendingKey, value);
+  }
+
+  function clean(value) { return String(value ?? "").trim().replace(/\s*\r?\n\s*/g, " "); }
+  function selected(key) { return Array.isArray(draft[key]) ? draft[key] : []; }
+  function joined(values, separator = " · ") { return values.filter(Boolean).join(separator); }
+  function nightsBetween(start, end) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start || "") || !/^\d{4}-\d{2}-\d{2}$/.test(end || "")) return null;
+    const nights = (Date.parse(end) - Date.parse(start)) / 86400000;
+    return Number.isFinite(nights) && nights >= 0 ? nights : null;
+  }
+  function duration(nights) { return nights === null ? "" : nights ? `${nights}박 ${nights + 1}일` : "당일"; }
+  function nights() { return draft.undecided ? (draft.nights ?? 1) : nightsBetween(draft.start, draft.end); }
+  function travelers() {
+    const ages = draft.companion === family && clean(draft.ages);
+    return joined([draft.companion, draft.people && `${draft.people}명`, ages && `아이 ${ages}세`]);
+  }
+
+  function answers() {
+    const choice = key => [choices[key][0], choices[key][1] ? selected(key).join(", ") : draft[key]];
+    const dates = duration(nights());
+    return [
+      [["어디로", draft.place], ["언제", draft.undecided ? `아직 미정 · ${dates}` :
+        dates && `${draft.start} ~ ${draft.end} · ${dates}`], ["누구와", travelers()]],
+      ["density", "rhythm", "transport", "walking", "budget"].map(choice),
+      [choice("interests"), choice("food"), ["못 먹는 것·알레르기", draft.allergies], choice("shopping"), choice("atmosphere")],
+      [["숙소", draft.hotel], ["항공편", joined([draft.arrival && `1일차 도착 ${draft.arrival}`,
+        draft.departure && `마지막 날 출발 ${draft.departure}`])], ["이미 예약한 것", draft.booked],
+        ["꼭 가고 싶은 곳", draft.include], ["빼고 싶은 곳", draft.exclude], choice("access"), choice("weather"), ["메모", draft.note]],
+    ].map(group => group.map(([label, value]) => [label, clean(value)]).filter(([, value]) => value));
+  }
+
+  // 대화로 고친 뒤 마지막에 AI에게 보낼 한 줄. 프롬프트에도 같은 약속을 넣어 둔다.
+  const FINAL_ASK = "지금까지 고친 내용을 모두 반영해서 최종 일정을 JSON 전체로 다시 줘";
+
+  function prompt() {
+    // The answers replace the prompt's blank "[내 요청]" form so the AI never sees an empty template.
+    const rules = AI_PROMPT_TEXT.split("[내 요청]")[0].trimEnd();
+    const lines = answers().flat().map(([label, value]) => `- ${label}: ${value}`).join("\n");
+    return rules + "\n\n[내 요청 · 여행 조건]\n" + lines +
+      "\n\n[대화로 고치기]\n내가 이어서 수정을 요청하면 반영해 줘. 내가 \"최종 일정\"을 달라고 하면 지금까지 고친 내용을 모두 반영한 전체 일정을 위 규칙의 JSON 형식 그대로, JSON만 다시 출력해 줘." +
+      "\n\n위 규칙대로 JSON만 출력해 줘.";
+  }
+
+  function button(action, label, className = "ai-outline", name = "") {
+    return `<button type="button" class="${className}" data-ai="${action}">${name ? icon(name) : ""}<span>${escape(label)}</span></button>`;
+  }
+
+  function field(key, label, { placeholder = "", type = "text", hint = "", required = false, multiline = false, error = "" } = {}) {
+    const attrs = `id="ai-${key}" data-ai-field="${key}" placeholder="${escape(placeholder)}"${required ? ' aria-required="true"' : ""}
+      ${hint || error ? `aria-describedby="${[hint && `ai-${key}-hint`, error && `ai-error-${error}`].filter(Boolean).join(" ")}"` : ""}`;
+    return `<div class="ai-field"><label for="ai-${key}">${label}${required ? ' <small>필수</small>' : ""}</label>
+      ${multiline ? `<textarea ${attrs} rows="3">${escape(draft[key])}</textarea>` :
+        `<input ${attrs} type="${type}" value="${escape(draft[key])}">`}
+      ${hint ? `<small id="ai-${key}-hint">${hint}</small>` : ""}</div>`;
+  }
+
+  function chips(key) {
+    const [label, multi, values] = choices[key];
+    return `<fieldset class="ai-question" data-ai-group="${key}"><legend>${label}${multi ? ' <small>여러 개 선택</small>' : ""}</legend>
+      <div class="ai-chips">${values.map((value, index) => `<button type="button" class="ai-chip" data-ai="chip" data-index="${index}" aria-pressed="false">
+        ${icon("check")}<span>${value}</span></button>`).join("")}</div></fieldset>`;
+  }
+
+  function stepper(key, label, unit, min, max) {
+    return `<fieldset class="ai-question"><legend>${label}</legend><div class="ai-stepper" data-ai-stepper="${key}" data-min="${min}" data-max="${max}">
+      <button type="button" data-ai="step-down" aria-label="${label} 줄이기">${icon("remove")}</button>
+      <output data-ai-count data-unit="${unit}" aria-live="polite"></output>
+      <button type="button" data-ai="step-up" aria-label="${label} 늘리기">${icon("add")}</button>
+      ${key === "people" ? button("clear-people", "선택 지우기", "ai-text") : ""}</div></fieldset>`;
+  }
+
+  function section(index, content) {
+    return `<section class="ai-section" aria-labelledby="ai-section-${index}"><h2 id="ai-section-${index}" tabindex="-1">${groups[index]}</h2>${content}</section>`;
+  }
+
+  function formHtml() {
+    return `<div class="ai-summary"></div>
+      ${section(0, `${field("place", "어디로", { placeholder: "도쿄, 요코하마", required: true, error: "place" })}
+        <p class="ai-error" id="ai-error-place" role="alert" hidden></p>
+        <fieldset class="ai-question"><legend>언제 <small>필수</small></legend>
+          <div class="ai-pair" data-ai-dates>
+            ${field("start", "출발", { type: "date", error: "dates" })}
+            ${field("end", "도착", { type: "date", hint: "여행 마지막 날", error: "dates" })}
+          </div>
+          <label class="ai-inline"><input type="checkbox" data-ai-field="undecided">아직 미정</label>
+          <div data-ai-nights hidden>${stepper("nights", "몇 박", "박", 0, Infinity)}</div>
+          <p class="ai-error" id="ai-error-dates" role="alert" hidden></p>
+        </fieldset>
+        ${chips("companion")}${stepper("people", "인원", "명", 1, 20)}
+        <div data-ai-ages hidden>${field("ages", "아이 나이", { placeholder: "5, 8" })}</div>`)}
+      ${section(1, ["density", "rhythm", "transport", "walking", "budget"].map(chips).join(""))}
+      ${section(2, chips("interests") + chips("food") + field("allergies", "못 먹는 것·알레르기") + chips("shopping") + chips("atmosphere"))}
+      ${section(3, `${field("hotel", "숙소", { placeholder: "지역 또는 예약한 호텔 이름" })}
+        <fieldset class="ai-question"><legend>항공편</legend><div class="ai-pair">
+          ${field("arrival", "도착 시각", { type: "time", hint: "1일차" })}
+          ${field("departure", "출발 시각", { type: "time", hint: "마지막 날" })}</div></fieldset>
+        ${field("booked", "이미 예약한 것", { multiline: true, placeholder: "식당·공연·투어 이름과 예약 시각" })}
+        ${field("include", "꼭 가고 싶은 곳")}${field("exclude", "빼고 싶은 곳")}
+        ${chips("access")}${chips("weather")}${field("note", "메모")}`)}
+      ${section(4, '<div class="ai-review"></div>')}`;
+  }
+
+  function updateForm() {
+    wizard.querySelector("[data-ai-field=undecided]").checked = !!draft.undecided;
+    wizard.querySelector("[data-ai-dates]").hidden = !!draft.undecided;
+    wizard.querySelector("[data-ai-nights]").hidden = !draft.undecided;
+    for (const input of wizard.querySelectorAll("[data-ai-dates] input")) {
+      input.setAttribute("aria-required", String(!draft.undecided));
+    }
+    wizard.querySelector("[data-ai-ages]").hidden = draft.companion !== family;
+    wizard.querySelectorAll("[data-ai-group]").forEach(group => {
+      const key = group.dataset.aiGroup;
+      const [, multi, values] = choices[key];
+      group.querySelectorAll("button").forEach(chip => {
+        const value = values[chip.dataset.index];
+        chip.setAttribute("aria-pressed", multi ? selected(key).includes(value) : draft[key] === value);
+      });
+    });
+    wizard.querySelectorAll("[data-ai-stepper]").forEach(control => {
+      const { aiStepper: key, min, max } = control.dataset;
+      const value = draft[key] ?? (key === "nights" ? 1 : null);
+      const output = control.querySelector("output");
+      output.value = value === null ? "선택 안 함" : value === 0 ? "당일" : value + output.dataset.unit;
+      control.querySelector("[data-ai=step-down]").disabled = value === null || value <= Number(min);
+      control.querySelector("[data-ai=step-up]").disabled = value !== null && value >= Number(max);
+      const clear = control.querySelector("[data-ai=clear-people]");
+      if (clear) clear.hidden = value === null;
+    });
+    const place = clean(draft.place);
+    const companion = draft.companion === family ? "가족" : draft.companion;
+    wizard.querySelector(".ai-summary").textContent = place ?
+      joined([place, duration(nights()), [companion, draft.people && `${draft.people}명`].filter(Boolean).join(" "), selected("interests").join("·")]) :
+      "여행지를 입력해 주세요";
+    wizard.querySelector(".ai-review").innerHTML = answers().map((rows, index) => rows.length ? `
+      <div class="ai-review-group"><div><h3>${groups[index]}</h3>
+        <button type="button" class="ai-text" data-ai="edit" data-index="${index}" aria-label="${groups[index]} 수정">수정</button></div>
+        <dl>${rows.map(([label, value]) => `<dt>${escape(label)}</dt><dd>${escape(value)}</dd>`).join("")}</dl></div>` : "").join("");
+  }
+
+  function validate(show = true) {
+    const place = wizard.querySelector("#ai-place");
+    const start = wizard.querySelector("#ai-start");
+    const end = wizard.querySelector("#ai-end");
+    const missingDates = !draft.undecided && (!draft.start || !draft.end);
+    const wrongOrder = !draft.undecided && !missingDates && nights() === null;
+    const issues = [
+      ["place", place, clean(draft.place) ? "" : "여행지를 입력해 주세요", [place]],
+      ["dates", draft.start ? end : start, missingDates ? "출발일과 도착일을 선택해 주세요" :
+        wrongOrder ? "도착일은 출발일과 같거나 이후여야 해요" : "",
+        [start, end].filter(input => !input.value || (input === end && wrongOrder))],
+    ];
+    for (const [key, input, message, invalid] of issues) {
+      const error = wizard.querySelector("#ai-error-" + key);
+      if (!show && error.hidden) continue;
+      error.hidden = !message;
+      error.textContent = message;
+      for (const control of key === "dates" ? [start, end] : [input]) {
+        if (message && invalid.includes(control)) control.setAttribute("aria-invalid", "true");
+        else control.removeAttribute("aria-invalid");
+      }
+    }
+    const first = issues.find(([, , message]) => message);
+    if (show && first) {
+      first[1].focus({ preventScroll: true });
+      first[1].scrollIntoView({ block: "center" });
+    }
+    return !first;
+  }
+
+  function updateProgress() {
+    if (view !== "form") return;
+    const top = scroller.getBoundingClientRect().top;
+    const headings = [...scroller.querySelectorAll(".ai-section > h2")];
+    let index = headings.reduce((current, heading, i) => heading.getBoundingClientRect().top <= top + 9 ? i : current, 0);
+    if (scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) index = 4;
+    index = Math.max(0, index);
+    if (progress.dataset.index === String(index)) return;
+    progress.dataset.index = index;
+    progress.innerHTML = `<div class="ai-progress-bars" aria-hidden="true">${groups.map((_, i) => `<span class="${i === index ? "active" : ""}"></span>`).join("")}</div>
+      <span>${index + 1} / 5 · ${groups[index]}</span>`;
+  }
+
+  function goTo(index, animate = true) {
+    const title = wizard.querySelector("#ai-section-" + index);
+    title.focus({ preventScroll: true });
+    title.scrollIntoView({ block: "start", behavior: animate && !matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "instant" });
+    updateProgress();
+  }
+
+  function renderFooter() {
+    const target = currentAiTarget();
+    footer.innerHTML = `<details class="ai-target"><summary>사용할 AI · ${target.label}${icon("chevron_down")}</summary>
+      <div class="ai-target-list">${AI_TARGETS.map(t => `<button type="button" data-ai="target" data-key="${t.key}" aria-pressed="${t.key === target.key}">
+        ${t.label}${t.key === target.key ? icon("check") : ""}</button>`).join("")}</div></details>
+      ${button("send", target.url ? `${target.label}로 보내기` : "프롬프트 복사하기", "ai-primary", target.url ? "open_in_new" : "content_copy")}`;
+  }
+
+  function showForm(index) {
+    view = "form";
+    wizard.querySelector("[data-ai=reset]").hidden = false;
+    progress.hidden = false;
+    progress.dataset.index = "";
+    footer.hidden = false;
+    scroller.innerHTML = formHtml();
+    renderFooter();
+    updateForm();
+    if (index) goTo(index, false);
+    else { scroller.scrollTop = 0; updateProgress(); }
+  }
+
+  function externalLink(target) {
+    return target.url ? `<a class="ai-outline" href="${target.url}" target="_blank" rel="noopener">${icon("open_in_new")}${target.label} 열기</a>` : "";
+  }
+
+  function showWaiting(message = "") {
+    view = "waiting";
+    wizard.querySelector("[data-ai=reset]").hidden = true;
+    progress.hidden = true;
+    footer.hidden = true;
+    const target = AI_TARGETS.find(t => t.key === pending?.target) || currentAiTarget();
+    scroller.innerHTML = `<div class="ai-waiting"><h2 tabindex="-1">답변을 복사한 뒤 돌아오세요</h2>
+      ${message ? `<p role="status">${escape(message)}</p>` : ""}<p>${pasteHint}</p>
+      <p class="ai-tip">AI와 대화로 일정을 고쳐도 돼요. 다 고친 뒤 “최종 일정 JSON 전체로 다시 줘”라고 하고, 그 마지막 답만 복사해 오세요.</p>
+      ${button("copy-final", "‘최종 일정 다시 줘’ 복사", "ai-text", "content_copy")}
+      ${button("paste", "붙여넣기", "ai-primary", "content_paste")}
+      ${button("recopy", "요청 다시 복사", "ai-outline", "content_copy")}${pending?.showLink ? externalLink(target) : ""}
+      ${button("review", "확인으로 돌아가기", "ai-text")}</div>`;
+    scroller.scrollTop = 0;
+  }
+
+  function open(index) {
+    if (!wizard) {
+      wizard = document.createElement("dialog");
+      wizard.className = "ai-wizard";
+      wizard.setAttribute("aria-labelledby", "ai-wizard-title");
+      wizard.innerHTML = `<div class="ai-layout"><header class="ai-header">
+        <button type="button" class="ai-icon-btn" data-ai="back" aria-label="뒤로가기">${icon("arrow_back")}</button>
+        <h1 id="ai-wizard-title" tabindex="-1">AI로 여행 만들기</h1>${button("reset", "초기화", "ai-text")}</header>
+        <div class="ai-progress"></div><div class="ai-scroll"></div><footer class="ai-footer"></footer></div>`;
+      document.body.append(wizard);
+      scroller = wizard.querySelector(".ai-scroll");
+      progress = wizard.querySelector(".ai-progress");
+      footer = wizard.querySelector(".ai-footer");
+      scroller.addEventListener("scroll", updateProgress, { passive: true });
+      wizard.addEventListener("click", handleWizardClick);
+      wizard.addEventListener("input", event => {
+        const control = event.target;
+        if (!control.dataset.aiField) return;
+        draft[control.dataset.aiField] = control.type === "checkbox" ? control.checked : control.value;
+        write(draftKey, draft);
+        updateForm();
+        validate(false);
+      });
+      wizard.addEventListener("close", () => {
+        if (!wizard.open && returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+      });
+      window.visualViewport?.addEventListener("resize", updateKeyboard);
+      wizard.addEventListener("focusin", updateKeyboard);
+      wizard.addEventListener("focusout", () => requestAnimationFrame(updateKeyboard));
+    }
+    if (!wizard.open) {
+      returnFocus = document.activeElement;
+      wizard.showModal();
+    }
+    if (pending && index == null) showWaiting();
+    else showForm(index);
+    if (!index) wizard.querySelector("#ai-wizard-title").focus({ preventScroll: true });
+  }
+
+  function updateKeyboard() {
+    if (!wizard.open) return;
+    const viewport = window.visualViewport;
+    const editing = document.activeElement?.matches('input:not([type="checkbox"]), textarea');
+    const keyboard = editing && viewport && window.innerHeight - viewport.height > 120;
+    wizard.classList.toggle("ai-keyboard", !!keyboard);
+    if (keyboard) {
+      wizard.style.height = `${viewport.height}px`;
+      document.activeElement.scrollIntoView({ block: "nearest" });
+    } else wizard.style.removeProperty("height");
+  }
+
+  function showSheet(title, lead, body, actions, onDismiss) {
+    if (!sheet) {
+      sheet = document.createElement("dialog");
+      sheet.className = "ai-sheet";
+      sheet.setAttribute("aria-labelledby", "ai-sheet-title");
+      document.body.append(sheet);
+      sheet.addEventListener("close", () => {
+        if (sheet.open) return;
+        const dismiss = sheetDismiss;
+        sheetDismiss = null;
+        dismiss?.();
+      });
+      sheet.addEventListener("click", handleSheetClick);
+      sheet.addEventListener("submit", event => {
+        if (!event.target.matches(".ai-paste-form")) return;
+        event.preventDefault();
+        const { mode, text } = event.target.elements;
+        try { preview(parse(text.value, mode.value), mode.value, text.value, "manual"); }
+        catch { showPasteError(); }
+      });
+      sheet.addEventListener("change", async event => {
+        const control = event.target;
+        const file = control.matches("[data-ai-file]") && control.files[0];
+        if (!file) return;
+        try {
+          if (file.size > 4 * 1024 * 1024) throw new Error("4MB 이하 일정 파일을 선택해 주세요.");
+          const raw = await file.text();
+          if (sheet.open && control.isConnected) preview(parse(raw, "received"), "received", raw, "file");
+        } catch (error) {
+          if (sheet.open && control.isConnected) {
+            sheet.querySelector(".ai-inline-error").textContent = file.size > 4 * 1024 * 1024 ?
+              "4MB 이하 일정 파일을 선택해 주세요." : "일정 파일을 읽을 수 없어요.";
+          }
+        } finally { control.value = ""; }
+      });
+    }
+    sheetDismiss = onDismiss;
+    sheet.innerHTML = `<header class="ai-sheet-head"><h2 id="ai-sheet-title" tabindex="-1">${title}</h2>${lead}</header>
+      <div class="ai-sheet-body">${body}</div><footer class="ai-sheet-actions"${actions ? "" : " hidden"}>${actions}</footer>`;
+    if (!sheet.open) sheet.showModal();
+    sheet.querySelector("h2").focus({ preventScroll: true });
+  }
+
+  function dismissSheet() {
+    const dismiss = sheetDismiss;
+    sheetDismiss = null;
+    sheet.close();
+    dismiss?.();
+  }
+
+  async function copy(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch {}
+    const dialog = sheet?.open ? sheet : wizard?.open ? wizard : document.body;
+    return copyToClipboard(text, dialog, false);
+  }
+
+  function copyFallback(text, request) {
+    showSheet("프롬프트 복사하기", "", `<p>자동으로 복사하지 못했어요. 아래 내용을 길게 눌러 복사해 주세요.</p>
+      <div class="ai-field"><label for="ai-manual-copy">복사할 내용</label>
+      <textarea id="ai-manual-copy" rows="8" readonly>${escape(text)}</textarea></div>`,
+      request ? button("copied", "복사했어요", "ai-primary") + button("sheet-close", "닫기") : button("sheet-close", "닫기"));
+    sheet.querySelector("textarea").select();
+  }
+
+  let manualRequest;
+  async function send() {
+    if (sending || !validate()) return;
+    sending = true;
+    const target = currentAiTarget();
+    const text = prompt();
+    const sendButton = wizard.querySelector("[data-ai=send]");
+    sendButton.disabled = true;
+    try {
+      const request = { text, target: target.key };
+      if (!await copy(text)) {
+        manualRequest = request;
+        copyFallback(text, request);
+        return;
+      }
+      afterCopy(request);
+    } finally {
+      sending = false;
+      sendButton.disabled = false;
+    }
+  }
+
+  function afterCopy(request) {
+    setPending(request);
+    const target = AI_TARGETS.find(t => t.key === request.target);
+    const paste = target.url ? `${target.label}에 붙여넣고 보내세요.` : "사용할 AI에 붙여넣고 보내세요.";
+    const message = `프롬프트를 복사했어요. ${paste}`;
+    if (!read(introKey)) {
+      showWaiting();
+      write(introKey, true);
+      showSheet("프롬프트를 복사했어요", "", `<ol class="ai-instructions">
+        <li>${paste}</li>
+        <li>마음에 안 들면 그 AI와 계속 대화하며 고치세요. 예: “2일차는 쇼핑을 줄여 줘”, “아이와 가니까 더 여유롭게”.</li>
+        <li>다 정해졌으면 AI에게 “${FINAL_ASK}”라고 보내세요. ${button("copy-final", "이 문구 복사", "ai-text", "content_copy")}</li>
+        <li>그 마지막 답을 전체 복사해서 XO Trip으로 돌아오면 일정을 찾아 미리 보여 드려요.</li></ol>`,
+        target.url ? externalLink(target) : button("sheet-close", "확인", "ai-primary"));
+      return;
+    }
+    let tab;
+    if (target.url) {
+      try { tab = window.open("about:blank", "_blank"); } catch {}
+      if (tab) {
+        tab.opener = null;
+        tab.location.replace(target.url);
+      } else setPending({ ...request, showLink: true });
+    }
+    showWaiting(message);
+    wizard.querySelector(".ai-waiting h2").focus({ preventScroll: true });
+    if (sheet?.open) dismissSheet();
+  }
+
+  function parse(raw, mode) {
+    if (!raw.trim() || isAiPrompt(raw)) throw new SyntaxError(formatError);
+    const data = JSON.parse(extractJson(raw));
+    if (mode === "received" && !Array.isArray(data?.items) && !Array.isArray(data?.days)) {
+      throw new SyntaxError("일정 파일을 읽을 수 없어요.");
+    }
+    const trip = model.parseTrip(data);
+    if (mode !== "received" && !trip.items.length) throw new SyntaxError(formatError);
+    return { data, trip };
+  }
+
+  // AI answers usually wrap the JSON in prose and/or a ```json fence. Pull out the object:
+  // prefer a fenced block, else the outermost {...}; also undo “smart quotes” some chat UIs add.
+  function extractJson(raw) {
+    let text = String(raw).trim();
+    const fence = text.match(/```(?:json|JSON)?\s*([\s\S]*?)```/);
+    if (fence && fence[1].includes("{")) text = fence[1].trim();
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+    if (start >= 0 && end > start) text = text.slice(start, end + 1);
+    return text.replace(/[“”]/g, '"');
+  }
+
+  function fingerprint(raw) {
+    let hash = 0;
+    for (let i = 0; i < raw.length; i++) hash = Math.imul(31, hash) + raw.charCodeAt(i) | 0;
+    return `${raw.length}:${hash}`;
+  }
+
+  let previewed;
+  function preview(result, entryMode, raw, source) {
+    const { trip } = result;
+    const mode = entryMode === "edit" && !isAiEdit(raw, trip) ? "new" : entryMode;
+    const days = new Map(trip.days.map(d => [d.index, []]));
+    for (const item of trip.items) {
+      if (!days.has(item.day)) days.set(item.day, []);
+      days.get(item.day).push(item);
+    }
+    const rows = [...days].sort(([a], [b]) => a - b).map(([index, items]) => {
+      const first = [...items].sort((a, b) => (model.itemMinutes(a) ?? Infinity) - (model.itemMinutes(b) ?? Infinity))[0];
+      return `<li><strong>${index}일차 · ${items.length}곳</strong>
+        <span>${first ? `첫 일정 ${escape(joined([first.time, first.title], " "))}` : "예정된 일정 없음"}</span></li>`;
+    }).join("");
+    const title = mode === "received" ? "받은 일정 미리보기" : "AI가 만든 일정을 찾았어요";
+    previewed = { ...result, mode, raw };
+    showSheet(title, `<p class="ai-trip-name">${escape(trip.title)}</p>
+      <p class="ai-sheet-meta">${escape(joined([trip.dateRange, `${days.size}일 · 일정 ${trip.items.length}건`]))}</p>`,
+      `<ul class="ai-day-list">${rows}</ul>`,
+      `<p class="ai-inline-error ai-error" role="alert"></p>${button("apply", mode === "edit" ? "현재 일정에 적용" : "적용", "ai-primary")}
+      ${mode === "new" ? button("retry", "다시 요청") : ""}${button("sheet-close", "닫기")}`,
+      () => {
+        if (mode === "new" && pending) setPending({ ...pending, seen: fingerprint(raw.trim()) });
+        if (source === "file") received();
+        else if (mode === "new" && wizard?.open && view === "waiting") {
+          wizard.querySelector("[data-ai=paste]").focus({ preventScroll: true });
+        }
+        else if (source === "manual") {
+          openPaste(entryMode, raw);
+          sheet.querySelector("[type=submit]").focus({ preventScroll: true });
+        } else if (wizard?.open) wizard.querySelector("[data-ai=paste]")?.focus({ preventScroll: true });
+      });
+  }
+
+  function apply(control) {
+    control.disabled = true;
+    const { data, trip, mode } = previewed;
+    if (mode === "edit") {
+      if (!applyAiEdit(data, trip)) {
+        control.disabled = false;
+        sheet.querySelector(".ai-inline-error").textContent = "일정을 저장하지 못했어요. 다시 시도해 주세요.";
+        return;
+      }
+      sheetDismiss = null;
+      sheet.close();
+      return;
+    }
+    let created;
+    try { created = importTripAsNew(data, { quiet: true }); } catch {}
+    if (!created) {
+      control.disabled = false;
+      sheet.querySelector(".ai-inline-error").textContent = "일정을 저장하지 못했어요. 다시 시도해 주세요.";
+      return;
+    }
+    if (mode === "new") setPending(null);
+    sheetDismiss = null;
+    sheet.close();
+    if (wizard?.open) { returnFocus = null; wizard.close(); }
+    closeSheet();
+    closeDialog();
+    const announce = () => {
+      if (route() !== "schedule") return;
+      const scheduleTitle = document.querySelector("#content h2.day-title") || document.querySelector("#topbar-title");
+      scheduleTitle.setAttribute("tabindex", "-1");
+      scheduleTitle.focus({ preventScroll: true });
+      if (mode !== "new") { toast(`"${created.title}" 여행을 추가했습니다`); return; }
+      const dates = duration(nightsBetween(created.startDate, created.endDate));
+      const message = created.place && dates ? `${created.place} ${dates}` : created.title;
+      const banner = document.createElement("div");
+      banner.id = "ai-success";
+      banner.className = "ai-success";
+      banner.setAttribute("role", "status");
+      document.querySelector("#ai-success")?.remove();
+      document.querySelector("#content").before(banner);
+      banner.innerHTML = `${icon("check_circle")}<span>${escape(message)} 일정을 만들었어요</span>`;
+      setTimeout(() => banner.remove(), 1600);
+    };
+    if (location.hash === "#schedule") {
+      navigate("schedule");
+      announce();
+    } else {
+      window.addEventListener("hashchange", announce, { once: true });
+      navigate("schedule");
+    }
+  }
+
+  function openPaste(mode, initial = "", problem = false) {
+    const answer = mode !== "received";
+    showSheet(answer ? "AI가 만든 일정 붙여넣기" : "일정 붙여넣기", "", `
+      <form id="ai-paste-form" class="ai-paste-form">
+        <input type="hidden" name="mode" value="${mode}">
+        <p>${answer ? pasteHint : "받은 일정 내용을 붙여넣어 주세요."}</p>
+        <div class="ai-field"><label for="ai-answer">${answer ? "AI 답변" : "일정"}</label>
+          <textarea id="ai-answer" name="text" aria-describedby="ai-paste-error" rows="7">${escape(initial)}</textarea></div>
+        <div id="ai-paste-error" class="ai-error" role="alert"></div>
+        <div class="ai-correction" hidden><p>${correction}</p>
+          ${button("correction", "다시 요청 문구 복사", "ai-outline", "content_copy")}
+          ${externalLink(AI_TARGETS.find(t => t.key === pending?.target) || currentAiTarget())}<p role="status"></p></div>
+      </form>`, `<button type="submit" class="ai-primary" form="ai-paste-form">미리보기</button>${button("sheet-close", "닫기")}`,
+    mode === "received" ? received : undefined);
+    if (problem) showPasteError();
+  }
+
+  function showPasteError() {
+    const form = sheet.querySelector(".ai-paste-form");
+    const answer = form.elements.mode.value !== "received";
+    form.querySelector("#ai-paste-error").textContent = answer ? formatError : "일정을 읽을 수 없어요. 받은 일정 내용을 확인해 주세요.";
+    form.querySelector(".ai-correction").hidden = !answer;
+    form.elements.text.setAttribute("aria-invalid", "true");
+    form.elements.text.focus();
+  }
+
+  function received() {
+    showSheet("받은 일정 열기", "", `<div class="ai-entry-actions">
+      ${button("received-paste", "일정 붙여넣기", "ai-outline", "content_paste")}
+      <label class="ai-outline ai-file">${icon("folder_open")}일정 파일 선택<input type="file" accept=".json,application/json" data-ai-file></label>
+      <p class="ai-inline-error ai-error" role="alert"></p></div>`, button("sheet-close", "닫기"));
+  }
+
+  async function paste(mode = pending ? "new" : "edit") {
+    let raw = "";
+    try { raw = await navigator.clipboard.readText(); } catch {}
+    if (!raw.trim() || isAiPrompt(raw)) { openPaste(mode); return; }
+    try { preview(parse(raw, mode), mode, raw, "clipboard"); }
+    catch { openPaste(mode, raw, true); }
+  }
+
+  function resume() {
+    if (!pending || document.hidden || reading || resumeTimer) return;
+    resumeTimer = setTimeout(async () => {
+      resumeTimer = null;
+      if (!pending || document.hidden || performance.now() - lastRead < 500 ||
+          sheet?.open || document.querySelector("#dialog[open], #sheet[open]") || (wizard?.open && view !== "waiting")) return;
+      lastRead = performance.now();
+      reading = true;
+      const request = pending;
+      try {
+        const raw = (await navigator.clipboard.readText()).trim();
+        if (request !== pending || document.hidden || sheet?.open ||
+            document.querySelector("#dialog[open], #sheet[open]") || (wizard?.open && view !== "waiting") ||
+            !raw || isAiPrompt(raw) || request.seen === fingerprint(raw)) return;
+        const result = parse(raw, "new");
+        if (!wizard?.open) open();
+        preview(result, "new", raw, "clipboard");
+      } catch {
+        // The waiting screen keeps a gesture-driven paste button available.
+      } finally { reading = false; }
+    }, 60);
+  }
+
+  function toggleChip(control) {
+    const key = control.closest("[data-ai-group]").dataset.aiGroup;
+    const [, multi, values, exclusive] = choices[key];
+    const value = values[control.dataset.index];
+    const old = selected(key);
+    if (!multi) draft[key] = draft[key] === value ? "" : value;
+    else if (old.includes(value)) draft[key] = old.filter(item => item !== value);
+    else draft[key] = value === exclusive ? [value] : [...old.filter(item => item !== exclusive), value];
+  }
+
+  async function handleWizardClick(event) {
+    const control = event.target.closest("[data-ai]");
+    if (!control) return;
+    switch (control.dataset.ai) {
+      case "back": wizard.close(); return;
+      case "reset":
+        showSheet("입력한 답을 지울까요?", "", "", button("confirm-reset", "초기화", "ai-primary") + button("sheet-close", "취소"));
+        return;
+      case "send": send(); return;
+      case "target":
+        setAiTarget(control.dataset.key);
+        renderFooter();
+        footer.querySelector("summary").focus();
+        return;
+      case "edit": goTo(Number(control.dataset.index)); return;
+      case "review": showForm(4); return;
+      case "paste": paste("new"); return;
+      case "copy-final":
+        if (await copy(FINAL_ASK)) { if (typeof toast === "function") toast("문구를 복사했어요. AI 대화창에 붙여넣으세요."); }
+        else copyFallback(FINAL_ASK);
+        return;
+      case "recopy":
+        if (!pending) return;
+        if (await copy(pending.text)) showWaiting("프롬프트를 복사했어요.");
+        else copyFallback(pending.text);
+        return;
+      case "chip": toggleChip(control); break;
+      case "clear-people":
+        delete draft.people;
+        control.closest("[data-ai-stepper]").querySelector("[data-ai=step-up]").focus();
+        break;
+      case "step-down":
+      case "step-up": {
+        const { aiStepper: key, min, max } = control.closest("[data-ai-stepper]").dataset;
+        const old = draft[key] ?? (key === "nights" ? 1 : 0);
+        const delta = control.dataset.ai === "step-up" ? 1 : -1;
+        draft[key] = Math.max(Number(min), Math.min(Number(max), old + delta));
+        break;
+      }
+      default: return;
+    }
+    write(draftKey, draft);
+    updateForm();
+  }
+
+  async function handleSheetClick(event) {
+    if (event.target.closest("a[target=_blank]") && sheet.querySelector(".ai-instructions")) {
+      dismissSheet();
+      return;
+    }
+    const control = event.target.closest("[data-ai]");
+    if (!control) return;
+    switch (control.dataset.ai) {
+      case "sheet-close": dismissSheet(); break;
+      case "copy-final":
+        if (await copy(FINAL_ASK)) { control.textContent = "복사했어요"; }
+        else copyFallback(FINAL_ASK);
+        break;
+      case "confirm-reset":
+        draft = {};
+        write(draftKey, null);
+        dismissSheet();
+        showForm();
+        wizard.querySelector("#ai-wizard-title").focus({ preventScroll: true });
+        break;
+      case "copied":
+        afterCopy(manualRequest);
+        manualRequest = null;
+        break;
+      case "received-paste": openPaste("received"); break;
+      case "apply": apply(control); break;
+      case "retry":
+        if (pending) setPending({ ...pending, seen: fingerprint(previewed.raw.trim()) });
+        sheetDismiss = null;
+        sheet.close();
+        open(4);
+        break;
+      case "correction": {
+        const status = sheet.querySelector(".ai-correction [role=status]");
+        status.textContent = await copy(correction) ? "요청 문구를 복사했어요" :
+          "자동으로 복사하지 못했어요. 문구를 길게 눌러 복사해 주세요.";
+        break;
+      }
+    }
+  }
+
+  document.addEventListener("visibilitychange", resume);
+  window.addEventListener("focus", resume);
+  window.addEventListener("pageshow", resume);
+  return { open, received, paste };
+})();

@@ -2,8 +2,17 @@
 
 const model = globalThis.XO_MODEL;
 const STORAGE_KEY = "xo-trip-web-v2";
+const UNDO_KEY = "xo-trip-undo";
+const AI_TARGET_KEY = "xo-trip-ai-target";
 const PAGES = ["explore", "schedule", "shopping", "passes"];
 const STORE_SUGGESTIONS = ["돈키호테", "빔즈", "신주쿠 카메라샵", "마츠모토키요시", "편의점"];
+
+// ---- 웹 링크 공유 · 백업 (data/TripWebLink.kt) ----------------------------
+const SUPABASE_URL = "https://amwtfuzgovugwjgksevu.supabase.co";
+const SUPABASE_KEY = "sb_publishable_CInwlHQFLWruU8YaOvhyew_Fe7SOhMJ";
+const SHARE_BASE = "https://zzozzi-rgb.github.io/Xo-trip-share/";
+const SHARE_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
+const SHARE_LINKS_KEY = "xo-trip-share-links";
 
 const CAT_FALLBACK = {
   MEAL: "식사", COFFEE: "커피", CAFE: "카페", DRINK: "술", MOVE: "이동", SHOP: "쇼핑",
@@ -18,6 +27,112 @@ const DEFAULT_CATEGORIES = [
 
 const CURRENCY_SIGN = { JPY: "¥", EUR: "€", THB: "฿", USD: "$", GBP: "£", CNY: "¥", TWD: "NT$", VND: "₫", KRW: "₩", AUD: "A$", SGD: "S$", HKD: "HK$" };
 const TYPE_LABEL = { flight: "항공", booking: "예약", internet: "인터넷", coupon: "쿠폰", other: "기타" };
+
+// ---- AI (data/TripPrompt.kt · data/AiTarget.kt · data/TripExchange.kt) ----
+
+const AI_PROMPT_TEXT = [
+  "너는 여행 일정 편집자다. 내가 여행지와 날짜(그리고 원하는 것)를 말하면, 아래 형식의 JSON 하나만 출력한다.",
+  "",
+  "[출력 규칙]",
+  "1. JSON만 출력한다. 설명·인사·코드펜스(```) 금지. 첫 글자는 {, 마지막 글자는 }.",
+  "2. 모르는 값은 지어내지 않는다. 확실하지 않은 좌표는 lat/lon을 아예 넣지 않는다.",
+  "3. 시각은 24시간 HH:mm. 하루 안에서 앞 일정의 시작 + 소요 + 이동으로 자연스럽게 이어지게 하고, 예약·입장처럼 시각이 정해진 일정만 isFixedTime 을 true 로 둔다.",
+  "4. 이동은 별도 일정(cat \"MOVE\")으로 넣지 말고, 다음 일정의 route 에 \"🚶 도보 약 12분\" / \"🚃 전철 약 15분\" 처럼 적는다(이모지는 🚶🚃🚌🚕 중).",
+  "5. 일본어권이면 실제 상호와 주소를 쓰고, showCards 에 그 장소에서 쓸 일본어 문장(원문 japanese, 한국어 발음 reading, 뜻 korean)을 2~5개 넣는다. 일본어권이 아니면 showCards 는 빈 배열로 두고 languageCode 만 정확히 적는다(앱이 '현지어 번역'으로 연결한다).",
+  "6. items 는 하루 8~14개, 너무 촘촘하지 않게. 식사·카페·이동 시간을 현실적으로.",
+  "7. 결과는 XO Trip 앱에 그대로 붙여넣을 수 있어야 한다. trip id 는 영문 소문자·숫자·하이픈.",
+  "8. 통화·시간대·언어를 반드시 채운다: currency 는 ISO 4217 세 글자(JPY·EUR·THB…), currencySymbol 은 그 기호(¥·€·฿…), currencyUnit 은 한국어 단위(엔·유로·바트…), timezone 은 IANA 이름(Asia/Tokyo·Europe/Paris…), languageCode 는 ISO 639-1 두 글자(ja·fr·th…).",
+  "   cost·krwPerUnit 은 현지 통화 기준으로 적는다(예: 파리 1박 180 → 180 EUR).",
+  "",
+  "[JSON 형식]",
+  "{",
+  "  \"schemaVersion\": 1,",
+  "  \"id\": \"trip-도시-연도-월 (예: paris-2027-04)\",",
+  "  \"title\": \"여행 제목 (예: 파리 4월)\",",
+  "  \"place\": \"도시, 나라\",",
+  "  \"dateRange\": \"2027.04.03 – 04.07\",",
+  "  \"startDate\": \"2027-04-03\",",
+  "  \"endDate\": \"2027-04-07\",",
+  "  \"stay\": \"숙소 이름과 동네\",",
+  "  \"currency\": \"EUR\",",
+  "  \"currencySymbol\": \"€\",",
+  "  \"currencyUnit\": \"유로\",",
+  "  \"krwPerUnit\": 1480,",
+  "  \"timezone\": \"Europe/Paris\",",
+  "  \"languageCode\": \"fr\",",
+  "  \"categories\": [",
+  "    {\"key\": \"MEAL\", \"label\": \"식사\", \"glyph\": \"🍽\"},",
+  "    {\"key\": \"CAFE\", \"label\": \"카페\", \"glyph\": \"☕\"},",
+  "    {\"key\": \"ARCH\", \"label\": \"건축\", \"glyph\": \"🏛\"},",
+  "    {\"key\": \"SHOP\", \"label\": \"쇼핑\", \"glyph\": \"🛍\"},",
+  "    {\"key\": \"WALK\", \"label\": \"산책\", \"glyph\": \"🚶\"},",
+  "    {\"key\": \"MOVE\", \"label\": \"이동\", \"glyph\": \"🚇\"},",
+  "    {\"key\": \"ETC\", \"label\": \"기타\", \"glyph\": \"·\"}",
+  "  ],",
+  "  \"days\": [",
+  "    {\"index\": 1, \"date\": \"2027-04-03\", \"weekday\": \"토\", \"headline\": \"그날의 한 줄 제목\", \"summary\": \"두 문장 요약\"}",
+  "  ],",
+  "  \"items\": [",
+  "    {",
+  "      \"id\": \"d1-01\",",
+  "      \"day\": 1,",
+  "      \"time\": \"09:30\",",
+  "      \"cat\": \"ARCH\",",
+  "      \"title\": \"장소 이름 — 무엇을 보는지 한 줄\",",
+  "      \"route\": \"🚶 숙소에서 도보 약 12분\",",
+  "      \"cost\": 12000,",
+  "      \"status\": \"\",",
+  "      \"statusTone\": \"none\",",
+  "      \"memo\": \"운영시간·예약·현금 여부 등 실제로 필요한 것만\",",
+  "      \"mapQuery\": \"장소 이름과 주소 (지도 검색용)\",",
+  "      \"durationMinutes\": 60,",
+  "      \"isFixedTime\": false,",
+  "      \"lat\": 48.8584,",
+  "      \"lon\": 2.2945",
+  "    }",
+  "  ],",
+  "  \"spots\": [",
+  "    {",
+  "      \"name\": \"장소 이름\",",
+  "      \"cat\": \"ARCH\",",
+  "      \"day\": 1,",
+  "      \"whenText\": \"4/3 09:30\",",
+  "      \"place\": \"주소\",",
+  "      \"route\": \"가는 법 한 줄\",",
+  "      \"cost\": 12000,",
+  "      \"memo\": \"메모\",",
+  "      \"lat\": 48.8584,",
+  "      \"lon\": 2.2945",
+  "    }",
+  "  ],",
+  "  \"tickets\": [",
+  "    {\"id\": \"t1\", \"type\": \"flight\", \"title\": \"항공권\", \"subtitle\": \"KE901 인천→파리\", \"code\": \"예약번호\", \"note\": \"\", \"url\": \"\", \"phone\": \"\"}",
+  "  ],",
+  "  \"wishlist\": [",
+  "    {\"id\": \"w1\", \"name\": \"사고 싶은 것\", \"yen\": 45000, \"shop\": \"가게 이름\", \"purchased\": false, \"paidYen\": 0}",
+  "  ],",
+  "  \"showCards\": [",
+  "    {\"title\": \"카페에서\", \"japanese\": \"これをお願いします\", \"korean\": \"이것 주세요\", \"reading\": \"고레오 오네가이시마스\"}",
+  "  ],",
+  "  \"checklist\": [{\"key\": \"c1\", \"text\": \"여권 유효기간 확인\", \"due\": \"출발 1개월 전\"}],",
+  "  \"costs\": [{\"label\": \"항공\", \"amount\": 850000, \"unit\": \"원\", \"note\": \"왕복\"}],",
+  "  \"emergency\": [{\"label\": \"주한 대사관\", \"number\": \"+33-1-0000-0000\", \"note\": \"\"}]",
+  "}",
+  "",
+  "[내 요청]",
+  "여행지: (여기에 입력)",
+  "날짜: (여기에 입력)",
+  "하고 싶은 것: (예: 건축 답사 위주, 카페 투어, 쇼핑 적게)",
+  "",
+  "위 규칙대로 JSON만 출력해 줘.",
+].join("\n");
+
+const AI_TARGETS = [
+  { key: "CHATGPT", label: "ChatGPT", url: "https://chatgpt.com/" },
+  { key: "CLAUDE", label: "Claude", url: "https://claude.ai/" },
+  { key: "GEMINI", label: "Gemini", url: "https://gemini.google.com/" },
+  { key: "COPY_ONLY", label: "복사만", url: null },
+];
 
 function $(selector, root = document) { return root.querySelector(selector); }
 
@@ -51,16 +166,26 @@ let spotFilter = 0;
 let helpQuery = "";
 let currentMate = "";
 let mateSelected = new Set();
+let mateSelectedFor = "";
 let currentCard = null;
+let passSection = "pass";
+let passTripId = null;
+let managerPanel = "";
+let pendingImportRaw = null;
+let pendingRestore = null;
+let mateReactionsCache = {};
 
-function save() {
+function save({ quiet = false } = {}) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     return true;
   } catch {
-    window.alert("브라우저 저장 공간이 부족하거나 사용할 수 없습니다. 여행 관리에서 JSON 파일로 백업해 주세요.");
+    if (!quiet) toast("브라우저 저장 공간을 사용할 수 없습니다. 여행 관리에서 일정 파일로 백업해 주세요.");
     return false;
   }
+}
+function resetView() {
+  day = 1; editing = false; spotFilter = 0; shopTab = "wish"; passTripId = null;
 }
 
 // ---- 여행 · 데이터 -------------------------------------------------------
@@ -82,7 +207,11 @@ function wishOf(trip) { return arr(state.wishlist[trip.id]).map(model.normalizeW
 function dutyOf(trip) { return arr(state.duty[trip.id]).map(model.normalizeDuty); }
 function doneSet(trip) { return new Set(arr(state.done[trip.id])); }
 function checklistMap(trip) { return obj(state.checklist[trip.id]); }
-function setItems(trip, items) { state.items[trip.id] = items; save(); }
+function setItems(trip, items) {
+  state.items[trip.id] = items;
+  save();
+  globalThis.XO_CLOUD_UI?.onItemsSaved(trip, items);
+}
 
 function catLabel(trip, key) {
   const found = trip.categories.find(c => c.key === key);
@@ -90,6 +219,9 @@ function catLabel(trip, key) {
   return CAT_FALLBACK[String(key).toUpperCase()] || key;
 }
 function categoriesOf(trip) { return trip.categories.length ? trip.categories : DEFAULT_CATEGORIES; }
+function tripMeta(trip) {
+  return [model.headerLine(trip), "일정 " + itemsOf(trip).length + "건"].filter(Boolean).join(" · ");
+}
 
 // ---- 도우미 -------------------------------------------------------------
 
@@ -97,6 +229,9 @@ function escape(value) {
   return String(value ?? "").replace(/[&<>"']/g, ch => (
     { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]
   ));
+}
+function icon(name, cls = "") {
+  return `<svg class="icon ${cls}" aria-hidden="true" fill="currentColor"><use href="#i-${name}"/></svg>`;
 }
 function safeUrl(value) {
   const url = String(value || "").trim();
@@ -139,22 +274,69 @@ function langMap(code) {
     default: return code;
   }
 }
-function pinColor(key) {
-  const u = String(key).toUpperCase();
-  if (["MEAL", "COFFEE", "CAFE", "DRINK", "JAZZ"].includes(u)) return "#c96a2e";
-  if (u === "MOVE") return "#4a6fa5";
-  if (u === "STAY") return "#5b4a8a";
-  return "#315f61";
+// toast
+let toastTimer = null;
+function toast(message) {
+  let el = $("#toast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "toast";
+    el.className = "toast";
+    el.setAttribute("role", "status");
+    document.body.appendChild(el);
+  }
+  el.textContent = message;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
 }
-function suggestedTime(dayIndex) {
-  const trip = activeTrip();
-  const dayItems = itemsOf(trip).filter(i => i.day === dayIndex);
-  const last = dayItems[dayItems.length - 1];
-  if (!last) return "09:00";
-  const start = model.parseTime(last.time);
-  if (start == null) return "09:00";
-  return model.formatTime(start + (last.durationMinutes || model.defaultDuration(last.cat)) + model.bufferAfter(last.cat));
+
+// clipboard (synchronous, gesture-friendly)
+function copyToClipboard(text, parent = document.activeElement?.closest("dialog") || document.body, allowAsyncFallback = true) {
+  const focused = document.activeElement;
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.readOnly = true;
+  ta.style.position = "fixed";
+  ta.style.left = "-9999px";
+  parent.appendChild(ta);
+  const selection = document.getSelection();
+  const prevRange = selection.rangeCount ? selection.getRangeAt(0) : null;
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { ok = false; }
+  ta.remove();
+  focused?.focus({ preventScroll: true });
+  if (prevRange && selection.rangeCount) { selection.removeAllRanges(); selection.addRange(prevRange); }
+  if (ok) return true;
+  if (allowAsyncFallback && navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(text).catch(() => {});
+    return true;
+  }
+  return false;
 }
+async function copyText(text, btn) {
+  if (!copyToClipboard(text)) window.prompt("복사", text);
+  if (btn) {
+    const old = btn.textContent;
+    btn.textContent = "복사됨";
+    setTimeout(() => { btn.textContent = old; }, 1200);
+  }
+}
+async function shareUrl(url) {
+  if (navigator.share) { try { await navigator.share({ title: "XO Trip 공유", url }); } catch {} }
+}
+
+function sectionHeader(title, trailing = "", top = 28) {
+  return `<div class="section-header" style="--top:${top}px">
+    <div class="section-header-row">
+      <h2 class="section-title">${escape(title)}</h2>
+      ${trailing ? `<span class="num-caption">${escape(trailing)}</span>` : ""}
+    </div>
+    <div class="hairline"></div>
+  </div>`;
+}
+function hairline() { return `<div class="hairline"></div>`; }
 
 // ---- 라우팅 · 렌더 -------------------------------------------------------
 
@@ -167,323 +349,36 @@ function navigate(name) {
   else location.hash = name;
 }
 
-function render() {
-  const name = route();
-  const trip = activeTrip();
-  document.querySelectorAll("nav a").forEach(a => {
+function updateNav(name) {
+  document.querySelectorAll(".bottomnav a").forEach(a => {
     if (a.getAttribute("href") === "#" + name) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
-  const picker = $("#trip");
-  picker.innerHTML = '<option value="">여행 선택</option>' +
-    trips().map(t => `<option value="${escape(t.id)}">${escape(t.title)}</option>`).join("");
-  picker.value = trip ? trip.id : "";
-  $("#topbar-trip").innerHTML = trip
-    ? `<span class="eyebrow">${escape(trip.place || trip.dateRange || "")}</span><strong>${escape(trip.title)}</strong>`
-    : "";
+}
+function updateTopbar(name, trip) {
+  $("#topbar-title").textContent = (!trip || name === "explore") ? "XO TRIP" : trip.title;
+  const pill = $("#language-pill");
+  if (trip) {
+    pill.hidden = false;
+    $("#language-label").textContent = model.languageButtonLabel(trip);
+  } else {
+    pill.hidden = true;
+  }
+}
+
+function render() {
+  let name = route();
+  const trip = activeTrip();
+  if (!trip && name !== "explore") name = "explore";
+  if (name !== "schedule") $("#ai-success")?.remove();
+  updateNav(name);
+  updateTopbar(name, trip);
   let html;
-  if (!trip) html = emptyState();
-  else if (name === "explore") html = explorePage(trip);
+  if (name === "explore") html = explorePage(trip);
   else if (name === "schedule") html = schedulePage(trip);
   else if (name === "shopping") html = shoppingPage(trip);
   else html = passesPage(trip);
   $("#content").innerHTML = html;
-}
-
-function emptyState() {
-  return `<section class="hero empty-state"><div class="hero-content">
-    <span class="eyebrow">XO TRIP</span>
-    <h1>열린 여행이 없어요</h1>
-    <p>여행 JSON 파일을 불러오거나 붙여넣고, 새 여행을 만들 수 있어요.</p>
-    <div class="empty-actions">
-      <label class="button file-button">여행 JSON 불러오기<input type="file" accept=".json,application/json" data-import hidden></label>
-      <button type="button" class="button" data-action="paste-json">JSON 붙여넣기</button>
-      <button type="button" class="button" data-action="new-trip">새 여행 만들기</button>
-    </div></div></section>`;
-}
-
-// ---- 탐색(안내) ---------------------------------------------------------
-
-function explorePage(trip) {
-  const parts = [];
-  parts.push(`<header class="pagehead"><div><span class="eyebrow">${escape(trip.place || "여행 안내")}</span><h1>${escape(trip.title)}</h1></div></header>`);
-  parts.push(summaryCard(trip));
-  if (safeUrl(trip.mapUrl)) {
-    parts.push(`<a class="card map-card" href="${escape(safeUrl(trip.mapUrl))}" target="_blank" rel="noopener">
-      <div><span class="eyebrow">구글 내 지도</span><strong>${escape(trip.mapTitle || "내 지도")}</strong>${trip.mapNote ? `<p class="meta">${escape(trip.mapNote)}</p>` : ""}</div>
-      <span class="arrow" aria-hidden="true">→</span></a>`);
-  }
-  if (trip.guides.length) parts.push(`<section class="section"><h2>현지 필수 가이드</h2>${trip.guides.map(g => sectionCard(g, true)).join("")}</section>`);
-  if (trip.sections.length) parts.push(`<section class="section"><h2>조사 자료</h2>${trip.sections.map(s => sectionCard(s, false)).join("")}</section>`);
-  if (trip.checklist.length) parts.push(checklistCard(trip, "출발 전 체크리스트", trip.checklist, "chk:"));
-  if (trip.packing.length) parts.push(checklistCard(trip, "짐 · 반입 체크리스트", trip.packing, "pack:"));
-  if (trip.costs.length || trip.costHeadline || trip.costNotes.length) parts.push(costCard(trip));
-  if (trip.emergency.length) parts.push(emergencyCard(trip));
-  if (trip.spots.length) parts.push(spotsCard(trip));
-  if (trip.sources) parts.push(`<section class="section"><p class="meta sources">${escape(trip.sources)}</p></section>`);
-  return parts.join("");
-}
-
-function summaryCard(trip) {
-  const rows = [];
-  if (trip.dateRange) rows.push(`<div><span class="k">일정</span><span class="v">${escape(trip.dateRange)}</span></div>`);
-  if (trip.stay) rows.push(`<div><span class="k">숙소</span><span class="v">${escape(trip.stay)}</span></div>`);
-  let currency = trip.currency || "";
-  if (trip.currencyUnit && trip.currencyUnit !== currency) currency += (currency ? " · " : "") + trip.currencyUnit;
-  if (trip.krwPerUnit > 0) currency += ` · 1${trip.currencyUnit || trip.currency || "단위"}≈${trip.krwPerUnit}원`;
-  if (currency) rows.push(`<div><span class="k">통화</span><span class="v">${escape(currency)}</span></div>`);
-  return `<section class="hero summary"><div class="hero-content">
-    <span class="eyebrow">여행 요약</span><h2>${escape(trip.title)}</h2>
-    ${rows.length ? `<div class="summary-rows">${rows.join("")}</div>` : ""}</div></section>`;
-}
-
-function sectionCard(section, open) {
-  return `<details class="fold" ${open ? "open" : ""}>
-    <summary><span><strong>${escape(section.title)}</strong>${section.kicker ? `<small class="meta">${escape(section.kicker)}</small>` : ""}</span><span class="fold-sign" aria-hidden="true"></span></summary>
-    <div class="fold-body">
-      ${section.bullets.length ? `<ul class="bullets">${section.bullets.map(b => `<li>${escape(b)}</li>`).join("")}</ul>` : ""}
-      ${actionButton(section)}</div></details>`;
-}
-function actionButton(section) {
-  const url = safeUrl(section.actionUrl);
-  if (!url) return "";
-  return `<a class="button small" href="${escape(url)}" target="_blank" rel="noopener">${escape(section.actionLabel || "열기")}</a>`;
-}
-
-function checklistCard(trip, title, list, prefix) {
-  const map = checklistMap(trip);
-  const done = list.filter(i => map[prefix + i.key]).length;
-  return `<section class="section"><h2>${escape(title)} <span class="count">${done}/${list.length}</span></h2>
-    <div class="card"><ul class="checks">${list.map(i => {
-      const key = prefix + i.key;
-      const on = !!map[key];
-      return `<li><button type="button" class="checkrow" data-action="checklist" data-key="${escape(key)}" role="checkbox" aria-checked="${on}">
-        <span class="box" aria-hidden="true">${on ? "✓" : ""}</span><span class="txt">${escape(i.text)}</span>${i.due ? `<small class="meta due">${escape(i.due)}</small>` : ""}</button></li>`;
-    }).join("")}</ul></div></section>`;
-}
-
-function costCard(trip) {
-  return `<section class="section"><h2>비용 요약</h2><div class="card cost-card">
-    ${trip.costHeadline ? `<h3 class="cost-headline">${escape(trip.costHeadline)}</h3>` : ""}
-    ${trip.costNotes.map(n => `<p class="meta">${escape(n)}</p>`).join("")}
-    <table class="costs"><tbody>${trip.costs.map(r => {
-      const amount = r.amount == null ? "" : (r.amount === 0 ? "미정" : Number(r.amount).toLocaleString() + (r.unit || ""));
-      return `<tr><td>${escape(r.label)}${r.note ? `<small class="meta">${escape(r.note)}</small>` : ""}</td><td class="num">${escape(amount)}</td></tr>`;
-    }).join("")}</tbody></table></div></section>`;
-}
-
-function emergencyCard(trip) {
-  return `<section class="section"><h2>긴급 연락처</h2><div class="card"><ul class="emergency">${trip.emergency.map(c => `<li>
-    <div class="em-info"><strong>${escape(c.label)}</strong>${c.number ? `<button type="button" class="num" data-action="copy" data-copy="${escape(c.number)}">${escape(c.number)}</button>` : ""}${c.note ? `<small class="meta">${escape(c.note)}</small>` : ""}</div>
-    ${c.number ? `<a class="call" href="tel:${escape(encodeURIComponent(c.number))}">전화</a>` : ""}</li>`).join("")}</ul></div></section>`;
-}
-
-function spotsCard(trip) {
-  const filters = trip.filters.length ? trip.filters : [{ label: "전체", cats: [] }];
-  if (spotFilter >= filters.length) spotFilter = 0;
-  const filter = filters[spotFilter];
-  const results = trip.spots.filter(s => !filter.cats.length || filter.cats.includes(s.cat));
-  return `<section class="section"><h2>가 볼 곳 <span class="count">${results.length}</span></h2>
-    <div class="chips">${filters.map((f, i) => `<button type="button" class="chip ${i === spotFilter ? "on" : ""}" data-action="spot-filter" data-index="${i}">${escape(f.label)}</button>`).join("")}</div>
-    ${results.length ? `<ul class="spots">${results.map(s => spotCard(trip, s)).join("")}</ul>` : `<p class="empty">해당하는 스팟이 없습니다.</p>`}</section>`;
-}
-function spotCard(trip, s) {
-  return `<li class="card spot">
-    <span class="eyebrow">${escape([catLabel(trip, s.cat), s.whenText].filter(Boolean).join(" · "))}</span>
-    <strong>${escape(s.name)}</strong>
-    ${s.route ? `<p class="meta">${escape(s.route)}</p>` : ""}${s.memo ? `<p class="meta">${escape(s.memo)}</p>` : ""}
-    <div class="spot-foot">${s.cost != null ? `<span class="num">${escape(money(s.cost, trip))}</span>` : ""}${s.place ? `<a class="maplink" href="${escape("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(s.place))}" target="_blank" rel="noopener">지도</a>` : ""}</div></li>`;
-}
-
-// ---- 일정 ----------------------------------------------------------------
-
-function schedulePage(trip) {
-  const items = itemsOf(trip);
-  const done = doneSet(trip);
-  if (!trip.days.length) day = 1;
-  else if (!trip.days.some(d => d.index === day)) day = trip.days[0].index;
-  const dayIndex = day;
-  const dayItems = items.filter(i => i.day === dayIndex);
-  const next = model.nextStop(trip, items, Array.from(done));
-  const parts = [];
-  parts.push(`<header class="pagehead"><div><span class="eyebrow">여행 일정</span><h1>${escape(trip.title)}</h1></div></header>`);
-  if (next) parts.push(nextHero(trip, next));
-  parts.push(dayTabs(trip, items, dayIndex));
-  parts.push(dayTools(trip, dayIndex, dayItems));
-  parts.push(routeMapCard(items, dayIndex));
-  parts.push(timeline(trip, dayItems, done, next, dayIndex));
-  return parts.join("");
-}
-
-function nextHero(trip, next) {
-  return `<section class="hero next-hero"><div class="hero-content">
-    <span class="eyebrow">다음 일정 · ${escape(next.time || "시간 미정")}</span>
-    <h2>${escape(next.title.replace(/\s+\([^)]*\)$/, ""))}</h2>
-    <p>${escape(catLabel(trip, next.cat))} · ${next.day}일차</p>
-    <button type="button" class="button" data-action="next-open" data-id="${escape(next.id)}">일정 열기</button></div></section>`;
-}
-
-function dayTabs(trip, items, current) {
-  return `<div class="days" role="group" aria-label="일차 선택">${trip.days.map(d => {
-    const count = items.filter(i => i.day === d.index).length;
-    return `<button type="button" class="daytab ${d.index === current ? "on" : ""}" data-action="day" data-day="${d.index}">
-      <strong>DAY ${d.index}</strong><small>${escape([d.date, d.weekday].filter(Boolean).join(" "))}${count ? ` · ${count}곳` : ""}</small></button>`;
-  }).join("")}</div>`;
-}
-
-function dayTools(trip, dayIndex, dayItems) {
-  const plan = trip.days.find(d => d.index === dayIndex);
-  const title = plan ? (plan.headline || plan.summary || `${dayIndex}일차`) : `${dayIndex}일차`;
-  const doneCount = dayItems.filter(i => doneSet(trip).has(i.id)).length;
-  return `<div class="day-tools">
-    <div><h2 class="day-title">${escape(title)}</h2><p class="meta">${doneCount}/${dayItems.length} 완료</p></div>
-    <button type="button" class="text-button" data-action="edit-toggle">${editing ? "편집 완료" : "일정 편집"}</button></div>
-    ${editing ? `<div class="editor-tools">
-      <button type="button" class="button" data-action="new-item">일정 추가</button>
-      <button type="button" class="text-button" data-action="recalc">시간 다시 계산</button></div>` : ""}`;
-}
-
-function routeMapCard(items, dayIndex) {
-  const { stops, segments } = model.daySegments(items, dayIndex);
-  if (segments.length) {
-    return `<section class="card route-map">
-      <div class="route-map-head"><span class="eyebrow">그날 동선 지도</span><p class="meta">구글 지도로 ${stops.length}곳을 이어 엽니다 (새 창).</p></div>
-      <div class="chips">${segments.map(s => `<button type="button" class="chip on" data-action="route-open" data-url="${escape(s.url)}">${s.from}–${s.to}번 경로 열기</button>`).join("")}</div></section>`;
-  }
-  return `<section class="card route-map muted-card"><p class="meta">동선 지도: 지도에 표시할 장소가 2곳 이상 필요합니다. 주소·좌표가 있는 일정이 시간순으로 이어집니다.</p></section>`;
-}
-
-function timeline(trip, dayItems, done, next, dayIndex) {
-  if (!dayItems.length) return `<p class="empty">이 날에는 일정이 없습니다. 편집 → 일정 추가로 넣을 수 있습니다.</p>`;
-  return `<ol class="timeline">${dayItems.map((item, index) => {
-    const checked = done.has(item.id);
-    const cancelled = item.statusTone === "muted" && item.status === "취소";
-    const isNext = next && next.id === item.id;
-    const status = item.status && item.status !== "-" ? item.status : "";
-    const summary = [item.route, item.memo].map(v => v ? v.split("\n")[0] : "").find(Boolean);
-    return `<li class="${isNext ? "next" : ""}">
-      <div class="tl-rail"><span class="pin" style="background:${pinColor(item.cat)}">${String(index + 1).padStart(2, "0")}</span></div>
-      <article class="stop ${checked || cancelled ? "done" : ""}">
-        <div class="stop-top">
-          <time>${escape(item.time || "—")}</time>
-          <span class="cat">${escape(catLabel(trip, item.cat))}</span>
-          ${item.isFixedTime ? `<span class="tag-pin" title="고정 시간">📌</span>` : ""}
-          ${item.together ? `<span class="tag-pin" title="메이트와 함께">함께</span>` : ""}
-          ${status ? `<span class="tag ${escape(item.statusTone || "none")}">${escape(status)}</span>` : ""}
-          ${editing ? "" : `<button type="button" class="check" data-action="done" data-id="${escape(item.id)}" aria-pressed="${checked}" aria-label="완료"><span aria-hidden="true">${checked ? "✓" : ""}</span></button>`}
-        </div>
-        <button type="button" class="stop-title" data-action="item-detail" data-id="${escape(item.id)}">${escape(item.title)}</button>
-        ${summary ? `<p class="meta stop-note">${escape(summary)}</p>` : ""}
-        ${item.cost > 0 ? `<span class="cost">${escape(money(item.cost, trip))}${krw(item.cost, trip) ? `<small class="meta">${escape(krw(item.cost, trip))}</small>` : ""}</span>` : ""}
-        <div class="stop-links">
-          <a class="maplink" href="${escape(model.mapUrl(item))}" target="_blank" rel="noopener">지도</a>
-          ${editing ? `
-            <button type="button" class="text-button" data-action="item-up" data-id="${escape(item.id)}" ${index === 0 ? "disabled" : ""}>↑</button>
-            <button type="button" class="text-button" data-action="item-down" data-id="${escape(item.id)}" ${index === dayItems.length - 1 ? "disabled" : ""}>↓</button>
-            <button type="button" class="text-button" data-action="item-edit" data-id="${escape(item.id)}">수정</button>
-            <button type="button" class="text-button danger" data-action="item-delete" data-id="${escape(item.id)}">삭제</button>` : ""}
-        </div></article></li>`;
-  }).join("")}</ol>`;
-}
-
-// ---- 쇼핑 ----------------------------------------------------------------
-
-function shoppingPage(trip) {
-  const wish = wishOf(trip);
-  const duty = dutyOf(trip);
-  const local = duty.filter(d => d.currency !== "KRW");
-  const totalLocal = local.reduce((sum, d) => sum + d.yen, 0);
-  const refundLocal = local.reduce((sum, d) => sum + model.refundOf(d.yen, d.currency), 0);
-  const taxFreeCount = local.filter(d => model.isTaxFree(d.yen, d.currency)).length;
-  const scheduleCost = itemsOf(trip).reduce((sum, i) => sum + (i.cost || 0), 0);
-  const parts = [];
-  parts.push(`<header class="pagehead"><div><span class="eyebrow">쇼핑</span><h1>사고 · 쓴 돈</h1></div></header>`);
-  parts.push(spendSummary(trip, totalLocal, refundLocal, taxFreeCount, scheduleCost));
-  parts.push(`<div class="days seg" role="group" aria-label="쇼핑 구역">
-    <button type="button" class="daytab ${shopTab === "wish" ? "on" : ""}" data-action="shop-tab" data-tab="wish">사고 싶은 것${wish.length ? ` ${wish.length}` : ""}</button>
-    <button type="button" class="daytab ${shopTab === "duty" ? "on" : ""}" data-action="shop-tab" data-tab="duty">쓴 돈${duty.length ? ` ${duty.length}` : ""}</button></div>`);
-  parts.push(shopTab === "wish" ? wishSection(trip, wish) : dutySection(trip, duty));
-  return parts.join("");
-}
-
-function spendSummary(trip, totalLocal, refundLocal, taxFreeCount, scheduleCost) {
-  const krwText = trip.krwPerUnit > 0 ? krw(totalLocal, trip) : "";
-  const lines = [`실지출 ${moneySign(Math.max(0, totalLocal - refundLocal), trip)}`, krwText].filter(Boolean).join(" · ");
-  return `<section class="hero spend-hero"><div class="hero-content">
-    <span class="eyebrow">쓴 돈 합계</span>
-    <p class="total">${escape(moneySign(totalLocal, trip))}</p>
-    <p>${escape(lines)}</p>
-    <p>면세 ${taxFreeCount}건 · 예상 환급 ${escape(moneySign(refundLocal, trip))} · 일정 비용 합계 ${escape(moneySign(scheduleCost, trip))}</p>
-  </div></section>`;
-}
-
-function wishSection(trip, wish) {
-  return `<div class="section-actions"><button type="button" class="button" data-action="wish-new">+ 사고 싶은 것</button></div>
-    ${wish.length ? `<ul class="records">${wish.map(w => wishRow(trip, w)).join("")}</ul>` : `<p class="empty">위시리스트가 없습니다. + 사고 싶은 것 으로 추가하세요.</p>`}`;
-}
-function wishRow(trip, w) {
-  const bought = w.purchased;
-  const amount = bought && w.paidYen > 0 ? w.paidYen : w.yen;
-  return `<li class="record ${bought ? "done" : ""}">
-    <button type="button" class="check" data-action="wish-buy" data-id="${escape(w.id)}" aria-pressed="${bought}" aria-label="샀음"><span aria-hidden="true">${bought ? "✓" : ""}</span></button>
-    <div class="record-main"><strong>${escape(w.name || "이름 없음")}</strong><small class="meta">${escape(w.shop || "미지정")} · ${bought ? "장부" : "예상"}</small></div>
-    <div class="record-amount">${escape(moneySign(amount, trip))}</div>
-    <button type="button" class="text-button" data-action="wish-edit" data-id="${escape(w.id)}">수정</button>
-    <button type="button" class="text-button danger" data-action="wish-delete" data-id="${escape(w.id)}">삭제</button></li>`;
-}
-
-function dutySection(trip, duty) {
-  return `<div class="section-actions"><button type="button" class="button" data-action="duty-new">+ 쓴 돈</button></div>
-    ${duty.length ? `<ul class="records">${duty.map(d => dutyRow(trip, d)).join("")}</ul>` : `<p class="empty">지출 기록이 없습니다.</p>`}`;
-}
-function dutyRow(trip, d) {
-  const taxFree = model.isTaxFree(d.yen, d.currency);
-  const refund = model.refundOf(d.yen, d.currency);
-  const amount = d.currency === "KRW" ? "₩" + Number(d.yen).toLocaleString() : moneySign(d.yen, trip);
-  return `<li class="record duty">
-    <div class="record-main">
-      <strong>${escape(d.name || "이름 없음")}${taxFree ? `<span class="tag warn">면세</span>` : ""}</strong>
-      <small class="meta">${d.payment === "cash" ? "현금" : "카드"}${d.date ? ` · ${escape(d.date)}` : ""}${taxFree ? ` · 환급 ${escape(moneySign(refund, trip))}` : ""}</small>
-    </div>
-    <div class="record-amount">${escape(amount)}</div>
-    ${taxFree ? `<button type="button" class="text-button" data-action="duty-refund" data-id="${escape(d.id)}" aria-pressed="${d.refunded}">환급 ${d.refunded ? "완료" : "대기"}</button>` : ""}
-    <button type="button" class="text-button" data-action="duty-baggage" data-id="${escape(d.id)}" data-cabin="${!d.cabin}">${d.cabin ? "기내" : "위탁"}</button>
-    <button type="button" class="text-button" data-action="duty-edit" data-id="${escape(d.id)}">수정</button>
-    <button type="button" class="text-button danger" data-action="duty-delete" data-id="${escape(d.id)}">삭제</button></li>`;
-}
-
-// ---- 패스 ----------------------------------------------------------------
-
-function passesPage(trip) {
-  const tickets = ticketsOf(trip);
-  const parts = [];
-  parts.push(`<header class="pagehead"><div><span class="eyebrow">패스</span><h1>티켓 · 예약</h1></div></header>`);
-  parts.push(`<div class="section-actions"><button type="button" class="button" data-action="ticket-new">+ 티켓·예약</button></div>`);
-  parts.push(tickets.length
-    ? `<section class="section"><h2>티켓 <span class="count">${tickets.length}</span></h2><ul class="records">${tickets.map(ticketRow).join("")}</ul></section>`
-    : `<p class="empty">저장한 티켓·예약이 없습니다.</p>`);
-  if (trip.reservations.length) parts.push(`<section class="section"><h2>확정 예약 상세 <span class="count">${trip.reservations.length}</span></h2><ul class="records">${trip.reservations.map(reservationRow).join("")}</ul></section>`);
-  return parts.join("");
-}
-function ticketRow(t) {
-  const url = safeUrl(t.url);
-  return `<li class="record ticket">
-    <div class="ticket-head"><span class="eyebrow">${escape(TYPE_LABEL[t.type] || "기타")}</span><strong>${escape(t.title)}</strong></div>
-    ${t.subtitle ? `<p class="meta">${escape(t.subtitle)}</p>` : ""}
-    ${t.code ? `<div class="code-row"><code>${escape(t.code)}</code><button type="button" class="text-button" data-action="copy" data-copy="${escape(t.code)}">복사</button></div>` : ""}
-    ${t.note ? `<p class="meta">${escape(t.note)}</p>` : ""}
-    <div class="ticket-links">
-      ${url ? `<a class="button small" href="${escape(url)}" target="_blank" rel="noopener">열기</a>` : ""}
-      ${t.phone ? `<a class="button small" href="tel:${escape(encodeURIComponent(t.phone))}">전화</a>` : ""}
-      <button type="button" class="text-button" data-action="ticket-edit" data-id="${escape(t.id)}">수정</button>
-      <button type="button" class="text-button danger" data-action="ticket-delete" data-id="${escape(t.id)}">삭제</button></div></li>`;
-}
-function reservationRow(r) {
-  return `<li class="record ticket">
-    <div class="ticket-head"><span class="eyebrow">${escape(r.badge || "예약")}</span><strong>${escape(r.title)}</strong></div>
-    ${r.code ? `<div class="code-row"><code>${escape(r.code)}</code><button type="button" class="text-button" data-action="copy" data-copy="${escape(r.code)}">복사</button></div>` : ""}
-    ${r.lines.length ? `<ul class="bullets" style="margin:0 16px 12px">${r.lines.map(l => `<li>${escape(l)}</li>`).join("")}</ul>` : ""}
-    ${r.phone ? `<div class="ticket-links"><a class="button small" href="tel:${escape(encodeURIComponent(r.phone))}">전화</a></div>` : ""}</li>`;
 }
 
 // ---- 다이얼로그 ----------------------------------------------------------
@@ -497,16 +392,7 @@ function showDialog(title, body) {
 function closeDialog() {
   const d = $("#dialog");
   if (d.open) d.close();
-}
-
-function openPhrases() {
-  const trip = activeTrip();
-  if (!trip) return;
-  const cards = trip.showCards || [];
-  if (!cards.length) { showDialog("회화", `<p class="meta">이 여행에는 회화 카드가 없습니다.</p>`); return; }
-  showDialog("회화", `<ul class="records">${cards.map((c, i) => `<li class="record"><button type="button" class="phrase-open" data-action="phrase-card" data-index="${i}">
-    <span class="phrase-main"><small class="meta">${escape(c.title || "")}</small><strong class="jp">${escape(c.japanese)}</strong>${c.reading ? `<small class="reading">${escape(c.reading)}</small>` : ""}</span>
-    <span class="arrow" aria-hidden="true">→</span></button></li>`).join("")}</ul>`);
+  globalThis.XO_CLOUD_UI?.onDialogClosed();
 }
 
 function openHelp() {
@@ -526,25 +412,10 @@ function helpTopicsHtml(topics) {
     ${(t.notes || []).map(n => `<p class="note"><b>${escape(n.label)}</b> ${bold(n.text)}</p>`).join("")}</div></details>`).join("");
 }
 
-function openManage() {
-  const trip = activeTrip();
-  const list = trips();
-  showDialog("여행 관리", `<div class="manage-actions">
-    <section class="manage-block"><h3>여행 목록</h3>
-      ${list.length ? `<ul class="records">${list.map(t => `<li class="record ${t.id === trip?.id ? "active" : ""}">
-        <button type="button" class="manage-trip-name" data-action="pick-trip" data-id="${escape(t.id)}">${escape(t.title)}</button>
-        <button type="button" class="text-button danger" data-action="delete-trip" data-id="${escape(t.id)}">삭제</button></li>`).join("")}</ul>` : `<p class="meta">열린 여행이 없습니다.</p>`}
-    </section>
-    <label class="button file-button">JSON 파일 불러오기<input type="file" accept=".json,application/json" data-import hidden></label>
-    <button type="button" class="button" data-action="paste-json">JSON 붙여넣기</button>
-    <button type="button" class="button" data-action="new-trip">새 여행 만들기</button>
-    ${trip ? `<button type="button" class="button" data-action="export-trip">현재 여행 JSON 내보내기</button>` : ""}</div>`);
-}
-
 function openNewTrip() {
   showDialog("새 여행 만들기", `<form class="editor" data-form="trip">
-    <label>제목<input name="title" maxlength="80" placeholder="예: 도쿄"></label>
-    <label>장소<input name="place" maxlength="80" placeholder="예: 도쿄"></label>
+    <label>여행 이름<input name="title" maxlength="80" placeholder="예: 도쿄"></label>
+    <label>여행지<input name="place" maxlength="80" placeholder="예: 도쿄"></label>
     <div class="editor-columns">
       <label>시작일<input name="startDate" type="date" required></label>
       <label>종료일<input name="endDate" type="date"></label>
@@ -553,125 +424,145 @@ function openNewTrip() {
       <label>통화<input name="currency" maxlength="3" placeholder="JPY" value="JPY"></label>
       <label>시간대<input name="timezone" maxlength="40" placeholder="Asia/Tokyo" value="Asia/Tokyo"></label>
     </div>
-    <button class="button">만들기</button></form>`);
+    <button class="button">여행 만들기</button></form>`);
 }
 
-function openPaste() {
-  showDialog("JSON 붙여넣기", `<form class="editor" data-form="paste">
-    <label>여행 JSON<textarea name="json" rows="8" placeholder='{ "title": "도쿄" }' required></textarea></label>
-    <button class="button">가져오기</button></form>`);
-}
+// ---- 여행 관리 시트 (TripManagerSheet.kt) --------------------------------
 
-function openItemEditor(item) {
+function openManage(startWithAi = false) {
+  if (!activeTrip()) {
+    showDialog("여행 관리", `
+      <p class="meta">아직 열린 여행이 없습니다.</p>
+      ${globalThis.XO_CLOUD_UI?.sectionHtml(null) || ""}
+      <div class="manage-actions">
+        <button type="button" class="button" data-action="new-trip-ai">AI로 여행 만들기 · 수정</button>
+        <label class="button button--outline file-button">일정 파일 열기<input type="file" accept=".json,application/json" data-import hidden></label>
+        <button type="button" class="button button--outline" data-action="ai-apply-clipboard">AI가 만든 일정 붙여넣기</button>
+        <button type="button" class="button button--outline" data-action="new-trip">새 여행 만들기(직접 입력)</button>
+      </div>`);
+    return;
+  }
+  managerPanel = startWithAi ? "ai" : (managerPanel || "");
+  renderManagerSheet();
+  openSheet();
+}
+function renderManagerSheet() {
   const trip = activeTrip();
-  const isNew = !item;
-  const value = item || {
-    day, time: suggestedTime(day), cat: categoriesOf(trip)[0]?.key || "MISC", title: "", route: "",
-    memo: "", mapQuery: "", cost: null, durationMinutes: 30, isFixedTime: false, together: false,
-  };
-  showDialog(isNew ? "일정 추가" : "일정 수정", `<form class="editor" data-form="item" data-id="${escape(item?.id || "")}">
-    <label>제목<input name="title" maxlength="150" value="${escape(value.title)}" required></label>
-    <div class="editor-columns">
-      <label>시간<input name="time" type="time" value="${escape(value.time || "")}"></label>
-      <label>일차<select name="day">${(trip.days.length ? trip.days : [{ index: 1 }]).map(d => `<option value="${d.index}" ${d.index === value.day ? "selected" : ""}>${d.index}일차</option>`).join("")}</select></label>
+  const body = $("#sheet-body");
+  if (!trip) { closeSheet(); return; }
+  const list = trips();
+  body.innerHTML = `
+    <div class="sheet-head">
+      <span class="kicker accent" style="letter-spacing:2.4px">TRIP MANAGER</span>
+      <div class="sheet-title-row">
+        <h2 id="sheet-title">여행 관리</h2>
+        <button type="button" class="small-action" data-action="help">도움말</button>
+      </div>
+      <p class="sheet-sub">${escape([trip.title, "일정 " + itemsOf(trip).length + "건"].join("  ·  "))}</p>
     </div>
-    <label>카테고리<select name="cat">${categoriesOf(trip).map(c => `<option value="${escape(c.key)}" ${c.key === value.cat ? "selected" : ""}>${escape(c.label)}</option>`).join("")}</select></label>
-    <label>이동 경로<input name="route" maxlength="300" value="${escape(value.route)}"></label>
-    <label>지도 검색어<input name="mapQuery" maxlength="300" value="${escape(value.mapQuery)}" placeholder="구글 지도 검색어·주소"></label>
-    <label>메모<textarea name="memo" rows="3" maxlength="1000">${escape(value.memo)}</textarea></label>
-    <div class="editor-columns">
-      <label>비용<input name="cost" type="number" min="0" max="100000000" value="${value.cost != null ? value.cost : ""}"></label>
-      <label>소요(분)<input name="duration" type="number" min="1" max="1440" value="${value.durationMinutes || model.defaultDuration(value.cat)}"></label>
+    ${sectionHeader("내 여행", list.length + "개", 16)}
+    ${list.map(t => managerTripRow(t, t.id === trip.id, list.length > 1)).join("")}
+    <div class="sheet-row-action">
+      <label class="small-action file-button">일정 파일 열기<input type="file" accept=".json,application/json" data-import hidden></label>
     </div>
-    <label class="inline"><input type="checkbox" name="fixed" ${value.isFixedTime ? "checked" : ""}> 고정 시간</label>
-    <label class="inline"><input type="checkbox" name="together" ${value.together ? "checked" : ""}> 메이트와 함께하는 일정</label>
-    <button class="button">${isNew ? "추가" : "저장"}</button>
-    ${!isNew ? `<button type="button" class="remove" data-action="item-delete" data-id="${escape(item.id)}">일정 삭제</button>` : ""}</form>`);
+    ${sectionHeader("여행 도구", "", 16)}
+    ${managerEntry("auto_awesome", "AI로 여행 만들기 · 수정", "ai", aiPanelHtml(trip))}
+    ${hairline()}
+    ${managerEntry("group", "여행 메이트 · 부분 공유", "mates", matesPanelHtml(trip))}
+    ${hairline()}
+    ${globalThis.XO_CLOUD_UI ? managerEntry("group", "함께 편집 · 로그인", "together", globalThis.XO_CLOUD_UI.sectionHtml(trip)) + hairline() : ""}
+    ${managerEntry("settings", "설정", "settings", settingsPanelHtml(trip))}
+  `;
 }
 
-function openItemDetail(item) {
+function managerTripRow(trip, current, canDelete) {
+  return `<div class="trip-row manager ${current ? "current" : ""}">
+    <button type="button" class="trip-row-main" data-action="pick-trip" data-id="${escape(trip.id)}">
+      <span class="trip-avatar">${escape(trip.title.slice(0, 1))}</span>
+      <span class="trip-meta"><strong>${escape(trip.title)}</strong><small>${escape(tripMeta(trip))}</small></span>
+      ${current ? `<span class="pill positive">보는 중</span>` : ""}
+    </button>
+    ${canDelete
+      ? `<button type="button" class="trip-row-delete" data-action="delete-trip" data-id="${escape(trip.id)}" aria-label="${escape(trip.title)} 지우기">${icon("delete")}</button>`
+      : icon("chevron_down", "trip-row-tail")}
+  </div>`;
+}
+
+function managerEntry(iconName, title, panel, contentHtml) {
+  const open = managerPanel === panel;
+  return `<div class="manager-entry ${open ? "open" : ""}">
+    <button type="button" class="manager-entry-head" data-action="manager-toggle" data-panel="${panel}" aria-expanded="${open}">
+      ${icon(iconName)}
+      <span class="manager-entry-title">${escape(title)}</span>
+      ${icon("chevron_down", "manager-chev")}
+    </button>
+    ${open ? `<div class="manager-entry-body">${contentHtml}</div>` : ""}
+  </div>`;
+}
+
+function aiPanelHtml(trip) {
+  const target = currentAiTarget();
+  const undo = undoAvailable();
+  return `<div class="manager-panel">
+    <div class="step-heading"><span class="step-num">1</span><span class="step-title">AI에게 보내기</span></div>
+    <div class="filter-strip">${AI_TARGETS.map(t => `
+      <button type="button" class="filter-pill ${t.key === target.key ? "on" : ""}" data-action="ai-target" data-key="${t.key}" aria-pressed="${t.key === target.key}">${escape(t.label)}</button>`).join("")}</div>
+    <button type="button" class="button--primary manager-btn" data-action="new-trip-ai">새 여행</button>
+    <button type="button" class="button--outline manager-btn" data-action="ai-send-current">현재 일정 수정 보내기</button>
+    <div class="hairline panel-hairline"></div>
+    <button type="button" class="button--primary manager-btn" data-action="ai-apply-clipboard">AI가 만든 일정 붙여넣기</button>
+    ${undo ? `<button type="button" class="undo-button" data-action="ai-undo">방금 수정 되돌리기</button>` : ""}
+  </div>`;
+}
+
+function settingsPanelHtml(trip) {
+  const countText = ["일정 " + itemsOf(trip).length, "티켓 " + ticketsOf(trip).length, "위시 " + wishOf(trip).length, "장부 " + dutyOf(trip).length, "체크 " + doneSet(trip).size].join(" · ");
+  return `<div class="manager-panel">
+    <div class="step-heading"><span class="step-title">웹 링크로 공유</span></div>
+    <button type="button" class="button--primary manager-btn" data-action="web-link">웹 링크 공유</button>
+    <p class="meta">받는 사람이 앱 없이 브라우저에서 열 수 있는 링크입니다.</p>
+    <div class="hairline panel-hairline"></div>
+    <div class="step-heading"><span class="step-title">백업</span></div>
+    <button type="button" class="button--outline manager-btn" data-action="backup-save">백업 파일로 저장</button>
+    <label class="button--outline manager-btn file-button">백업 불러오기<input type="file" accept=".json,application/json" data-backup-import hidden></label>
+    <button type="button" class="button--outline manager-btn" data-action="export-trip">현재 일정 파일 내보내기</button>
+    <p class="meta">${escape(countText)}</p>
+  </div>`;
+}
+
+// ---- 메이트 공유 (여행 메이트 · 부분 공유 패널) ---------------------------
+
+function initMateSelection(mate) {
+  if (mateSelectedFor === mate) return;
   const trip = activeTrip();
-  showDialog(item.title, `<div>
-    <p class="meta">${item.day}일차 · ${escape(item.time || "시간 미정")} · ${escape(catLabel(trip, item.cat))} · ${item.durationMinutes}분${item.isFixedTime ? " · 고정 시간" : ""}</p>
-    ${item.status ? `<p class="meta">상태 · ${escape(item.status)}</p>` : ""}
-    ${item.cost > 0 ? `<p><strong>${escape(money(item.cost, trip))}</strong>${krw(item.cost, trip) ? ` <span class="meta">${escape(krw(item.cost, trip))}</span>` : ""}</p>` : ""}
-    ${item.route ? `<p class="detail-copy" style="white-space:pre-wrap;margin-top:12px"><strong>이동 경로</strong><br>${escape(item.route)}</p>` : ""}
-    ${item.memo ? `<p class="detail-copy" style="white-space:pre-wrap;margin-top:12px"><strong>메모</strong><br>${escape(item.memo)}</p>` : ""}
-    <div class="manage-actions">
-      <a class="button" href="${escape(model.mapUrl(item))}" target="_blank" rel="noopener">지도 열기</a>
-      <button type="button" class="text-button" data-action="item-edit" data-id="${escape(item.id)}">수정</button>
-      <button type="button" class="text-button" data-action="done" data-id="${escape(item.id)}">${doneSet(trip).has(item.id) ? "완료 취소" : "완료 표시"}</button>
-    </div></div>`);
-}
-
-function openWishEditor(w) {
-  const trip = activeTrip();
-  const value = w || { id: "", name: "", yen: 0, shop: "" };
-  showDialog(w ? "사고 싶은 것 수정" : "사고 싶은 것 추가", `<form class="editor" data-form="wish" data-id="${escape(w?.id || "")}">
-    <label>품목<input name="name" maxlength="80" value="${escape(value.name)}" required></label>
-    <label>예상 금액 (${escape(trip.currencyUnit || trip.currency || "")})<input name="yen" type="number" min="0" max="10000000" value="${value.yen || ""}"></label>
-    <label>가게<input name="shop" maxlength="80" value="${escape(value.shop)}"></label>
-    <div class="chips">${STORE_SUGGESTIONS.map(s => `<button type="button" class="chip" data-action="wish-store" data-store="${escape(s)}">${escape(s)}</button>`).join("")}</div>
-    <button class="button">${w ? "저장" : "추가"}</button>
-    ${w ? `<button type="button" class="remove" data-action="wish-delete" data-id="${escape(w.id)}">삭제</button>` : ""}</form>`);
-}
-
-function openPurchase(w) {
-  const trip = activeTrip();
-  showDialog("구매 완료", `<form class="editor" data-form="purchase" data-id="${escape(w.id)}">
-    <p><strong>${escape(w.name)}</strong></p>
-    <p class="meta">예상 ${escape(moneySign(w.yen, trip))}${w.shop ? ` · ${escape(w.shop)}` : ""}</p>
-    <label>실제 구매 금액 (${escape(trip.currencyUnit || trip.currency || "")})<input name="paid" type="number" min="1" max="10000000" value="${w.yen || ""}" required></label>
-    <button class="button">장부에 기록</button></form>`);
-}
-
-function openDutyEditor(d) {
-  const trip = activeTrip();
-  const currency = /^[A-Z]{3}$/.test(trip.currency || "") ? trip.currency : "JPY";
-  const value = d || { id: "", name: "", yen: 0, currency, payment: "card", date: "", cabin: true, refunded: false };
-  showDialog(d ? "쓴 돈 수정" : "쓴 돈 추가", `<form class="editor" data-form="duty" data-id="${escape(d?.id || "")}">
-    <label>품목<input name="name" maxlength="80" value="${escape(value.name)}" required></label>
-    <div class="editor-columns">
-      <label>금액<input name="yen" type="number" min="1" max="10000000" value="${value.yen || ""}" required></label>
-      <label>날짜<input name="date" maxlength="5" placeholder="M/D" value="${escape(value.date)}"></label>
-    </div>
-    <label>통화<select name="currency"><option value="${escape(currency)}" ${value.currency !== "KRW" ? "selected" : ""}>${escape(currency)}</option><option value="KRW" ${value.currency === "KRW" ? "selected" : ""}>원 (KRW)</option></select></label>
-    <label>결제<select name="payment"><option value="card" ${value.payment !== "cash" ? "selected" : ""}>카드</option><option value="cash" ${value.payment === "cash" ? "selected" : ""}>현금</option></select></label>
-    <label>수하물<select name="cabin"><option value="true" ${value.cabin ? "selected" : ""}>기내</option><option value="false" ${!value.cabin ? "selected" : ""}>위탁</option></select></label>
-    <label class="inline"><input type="checkbox" name="refunded" ${value.refunded ? "checked" : ""}> 공항 환급 받음</label>
-    <button class="button">${d ? "저장" : "추가"}</button>
-    ${d ? `<button type="button" class="remove" data-action="duty-delete" data-id="${escape(d.id)}">삭제</button>` : ""}</form>`);
-}
-
-function openTicketEditor(t) {
-  const value = t || { id: "", type: "booking", title: "", subtitle: "", code: "", url: "", note: "", phone: "" };
-  showDialog(t ? "티켓·예약 수정" : "티켓·예약 추가", `<form class="editor" data-form="ticket" data-id="${escape(t?.id || "")}">
-    <label>구분<select name="type">${Object.entries(TYPE_LABEL).map(([k, l]) => `<option value="${k}" ${value.type === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-    <label>제목<input name="title" maxlength="120" value="${escape(value.title)}" required></label>
-    <label>시간·구간·좌석<input name="subtitle" maxlength="200" value="${escape(value.subtitle)}"></label>
-    <label>예약번호·코드<input name="code" maxlength="80" value="${escape(value.code)}"></label>
-    <label>링크 URL<input name="url" maxlength="300" value="${escape(value.url)}"></label>
-    <label>전화<input name="phone" maxlength="30" value="${escape(value.phone)}"></label>
-    <label>메모<textarea name="note" rows="3" maxlength="500">${escape(value.note)}</textarea></label>
-    <button class="button">${t ? "저장" : "추가"}</button>
-    ${t ? `<button type="button" class="remove" data-action="ticket-delete" data-id="${escape(t.id)}">삭제</button>` : ""}</form>`);
-}
-
-function openMates() {
-  const trip = activeTrip();
-  if (!trip) return;
-  const mate = currentMate;
   const pickable = mate ? model.pickableItems(itemsOf(trip), mate) : [];
-  mateSelected = new Set(pickable.filter(i => i.together && (!i.togetherMates || !i.togetherMates.length || i.togetherMates.includes(mate))).map(i => i.id));
-  showDialog("메이트 공유", `<div class="editor">
-    <label>메이트 이름<input id="mate-name" list="mate-list" value="${escape(mate)}" placeholder="이름 입력"></label>
+  mateSelected = new Set(pickable
+    .filter(i => i.together && (!i.togetherMates || !i.togetherMates.length || i.togetherMates.includes(mate)))
+    .map(i => i.id));
+  mateSelectedFor = mate;
+}
+
+function matesPanelHtml(trip) {
+  const mate = currentMate;
+  initMateSelection(mate);
+  return `<div class="manager-panel">
+    <label class="meta">메이트 이름</label>
+    <input id="mate-name" class="mate-name-input" list="mate-list" value="${escape(mate)}" placeholder="이름 입력" style="border:1px solid var(--outline);border-radius:10px;padding:10px;background:var(--surface-container-lowest)">
     <datalist id="mate-list">${state.mates.map(m => `<option value="${escape(m)}"></option>`).join("")}</datalist>
-    ${state.mates.length ? `<div class="chips">${state.mates.map(m => `<button type="button" class="chip ${m === mate ? "on" : ""}" data-action="mate-pick" data-mate="${escape(m)}">${escape(m)}</button>`).join("")}</div>` : ""}
+    ${state.mates.length ? `<div class="filter-strip">${state.mates.map(m => `<button type="button" class="filter-pill ${m === mate ? "on" : ""}" data-action="mate-pick" data-mate="${escape(m)}">${escape(m)}</button>`).join("")}</div>` : ""}
+    <div class="manager-panel-row">
+      <button type="button" class="small-action" data-action="mate-meal-flight">식사·항공 한 번에 함께</button>
+      <button type="button" class="small-action" data-action="mate-unshare-all">함께 모두 해제</button>
+    </div>
     <p class="meta">개인 일정(병원·약국·정산 등)은 목록에 나오지 않습니다.</p>
     <div id="mate-picker">${mate ? matePickerHtml(trip, mate) : `<p class="meta">이름을 입력하거나 고르면 함께할 일정을 고를 수 있습니다.</p>`}</div>
     <div class="manage-actions">
-      <button type="button" class="button" data-action="mate-link">링크 만들기</button>
-      <button type="button" class="button" data-action="mate-json">JSON 내보내기</button></div></div>`);
+      <button type="button" class="button--primary" data-action="mate-short-link">짧은 링크 만들기</button>
+      <button type="button" class="button--outline" data-action="mate-link">링크 만들기</button>
+      <button type="button" class="button--outline" data-action="mate-json">일정 파일 내보내기</button>
+    </div>
+    ${mate ? reactionsHtml(mate) : ""}
+  </div>`;
 }
 function matePickerHtml(trip, mate) {
   const pickable = model.pickableItems(itemsOf(trip), mate);
@@ -681,33 +572,17 @@ function matePickerHtml(trip, mate) {
     ${g.items.map(i => `<label class="inline"><input type="checkbox" data-mate-item="${escape(i.id)}" ${mateSelected.has(i.id) ? "checked" : ""}> <span>${escape(i.time || "시간 미정")} · ${escape(i.title)}</span></label>`).join("")}</fieldset>`).join("")}</div>`;
 }
 
-// ---- 큰 회화 카드 --------------------------------------------------------
+// ---- 시트 열기/닫기 ------------------------------------------------------
 
-function openBigCard(card) {
-  const trip = activeTrip();
-  currentCard = card;
-  const canSpeak = !!trip?.languageCode && "speechSynthesis" in window;
-  $("#bigcard-body").innerHTML = `
-    ${card.title ? `<span class="eyebrow">${escape(card.title)}</span>` : ""}
-    <p class="big-jp">${escape(card.japanese)}</p>
-    ${card.reading ? `<p class="big-reading">${escape(card.reading)}</p>` : ""}
-    ${card.korean ? `<p class="big-kr">${escape(card.korean)}</p>` : ""}
-    ${canSpeak ? `<button type="button" class="bigcard-speak" data-action="speak">소리로 읽기</button>` : ""}`;
-  $("#bigcard").hidden = false;
+function openSheet() {
+  const s = $("#sheet");
+  if (!s.open) s.showModal();
 }
-function closeBigCard() {
-  $("#bigcard").hidden = true;
-  if ("speechSynthesis" in window) speechSynthesis.cancel();
-  currentCard = null;
-}
-function speakNow() {
-  const trip = activeTrip();
-  if (!trip || !currentCard || !trip.languageCode || !("speechSynthesis" in window)) return;
-  const utterance = new SpeechSynthesisUtterance(currentCard.japanese);
-  utterance.lang = langMap(trip.languageCode);
-  utterance.rate = 0.85;
-  speechSynthesis.cancel();
-  speechSynthesis.speak(utterance);
+function closeSheet() {
+  const s = $("#sheet");
+  if (s.open) s.close();
+  currentMate = ""; mateSelected = new Set(); mateSelectedFor = "";
+  managerPanel = "";
 }
 
 // ---- 동작 ---------------------------------------------------------------
@@ -715,137 +590,648 @@ function speakNow() {
 function selectTrip(id) {
   if (!trips().some(t => t.id === id)) return;
   state.activeTripId = id;
-  day = 1; editing = false; spotFilter = 0; shopTab = "wish";
+  resetView();
   save();
   navigate("schedule");
+  globalThis.XO_CLOUD_UI?.onTripSelected(trips().find(t => t.id === id));
 }
-function importTrip(raw) {
+
+function saveTripObject(id, rawObj, { clearAll = true, quiet = false } = {}) {
+  const previous = state;
+  state = { ...previous, activeTripId: id, trips: { ...previous.trips, [id]: rawObj } };
+  const keys = clearAll ? ["items", "tickets", "done", "checklist", "wishlist", "duty"] : ["items"];
+  for (const key of keys) {
+    if (!Object.hasOwn(previous[key], id)) continue;
+    state[key] = { ...previous[key] };
+    delete state[key][id];
+  }
+  if (!save({ quiet })) {
+    state = previous;
+    return false;
+  }
+  resetView();
+  return true;
+}
+
+function importTripAsNew(rawObj, { quiet = false } = {}) {
+  const base = "trip_" + Date.now().toString(36) + "_" + Math.floor(Math.random() * 1296).toString(36);
+  let id = base;
+  for (let suffix = 1; Object.hasOwn(state.trips, id) || id === rawObj.id; suffix++) id = base + "_" + suffix;
+  const copy = { ...rawObj, id };
+  const trip = model.parseTrip(copy);
+  return saveTripObject(id, copy, { quiet }) ? trip : null;
+}
+
+function importTripObject(rawObj) {
   let trip;
-  try { trip = model.parseTrip(raw); } catch (error) { window.alert(error.message || "여행 JSON을 읽지 못했습니다."); return null; }
-  if (Object.hasOwn(state.trips, trip.id) && !window.confirm("같은 여행이 있습니다. 가져온 일정으로 덮어쓸까요?")) return null;
-  state.trips[trip.id] = raw;
-  ["items", "tickets", "done", "checklist"].forEach(key => delete state[key][trip.id]);
-  state.activeTripId = trip.id;
-  day = 1; editing = false; spotFilter = 0; shopTab = "wish";
-  save();
-  return trip;
+  try { trip = model.parseTrip(rawObj); } catch { toast("일정 파일을 읽지 못했습니다."); return; }
+  if (Object.hasOwn(state.trips, trip.id)) {
+    openImportChoice(rawObj, trip);
+  } else {
+    if (!saveTripObject(trip.id, rawObj)) return;
+    closeSheet();
+    navigate("schedule");
+    toast(`"${trip.title}" 여행을 추가했습니다`);
+  }
 }
+
+function openImportChoice(rawObj, trip) {
+  pendingImportRaw = rawObj;
+  showDialog("같은 여행이 이미 있습니다", `
+    <p class="dialog-trip-title">${escape(trip.title)}</p>
+    <p class="meta">${escape([trip.place, trip.dateRange, "일정 " + trip.items.length + "건"].filter(Boolean).join(" · "))}</p>
+    <p class="meta">같은 id("${escape(trip.id)}")의 여행이 이 기기에 있습니다. 덮어쓰면 고친 일정·순서는 사라지고, 새 여행으로 추가하면 둘 다 남습니다.</p>
+    <div class="manage-actions">
+      <button type="button" class="button--primary" data-action="import-overwrite">기존 여행 덮어쓰기</button>
+      <button type="button" class="button--outline" data-action="import-addnew">새 여행으로 추가</button>
+      <button type="button" class="text-button" data-action="dialog-close">취소</button>
+    </div>`);
+}
+
+function importChoice(kind) {
+  const rawObj = pendingImportRaw;
+  pendingImportRaw = null;
+  if (!rawObj) return;
+  closeDialog();
+  if (kind === "overwrite") {
+    const trip = model.parseTrip(rawObj);
+    if (!saveTripObject(trip.id, rawObj)) return;
+    closeSheet();
+    navigate("schedule");
+    toast(`"${trip.title}" 여행을 새 일정으로 바꿨습니다`);
+  } else {
+    const trip = importTripAsNew(rawObj);
+    if (!trip) return;
+    closeSheet();
+    navigate("schedule");
+    toast(`"${trip.title}" 여행을 추가했습니다`);
+  }
+}
+
 function deleteTrip(id) {
   const trip = trips().find(t => t.id === id);
   if (!trip) return;
-  if (!window.confirm(`'${trip.title}' 여행을 삭제할까요?`)) return;
+  showDialog("여행을 지울까요?", `
+    <p class="dialog-trip-title">${escape(trip.title)}</p>
+    <p class="meta">저장된 일정 편집·체크가 함께 사라집니다. 되돌릴 수 없습니다. 백업 파일이 있으면 나중에 다시 불러올 수 있습니다.</p>
+    <div class="manage-actions">
+      <button type="button" class="text-button danger" data-action="delete-trip-confirm" data-id="${escape(id)}">지우기</button>
+      <button type="button" class="text-button" data-action="dialog-close">취소</button>
+    </div>`);
+}
+function deleteTripConfirmed(id) {
+  const trip = trips().find(t => t.id === id);
+  if (!trip) return;
   delete state.trips[id];
   ["items", "tickets", "done", "checklist", "wishlist", "duty"].forEach(key => delete state[key][id]);
   if (state.activeTripId === id) state.activeTripId = trips()[0]?.id || null;
   save();
   closeDialog();
   render();
+  if (!activeTrip()) closeSheet();
+  else renderManagerSheet();
+  toast(`"${trip.title}" 여행을 지웠습니다`);
 }
+
 function exportTrip() {
   const trip = activeTrip();
   if (!trip) return;
   download(`${trip.id}.json`, JSON.stringify(model.exportTrip(trip, itemsOf(trip), ticketsOf(trip)), null, 2));
-  closeDialog();
 }
 
-function deleteItem(id) {
-  const trip = activeTrip();
-  if (!window.confirm("이 일정을 삭제할까요?")) return;
-  setItems(trip, model.removeItem(itemsOf(trip), id));
-  closeDialog();
-  render();
-}
-function moveItem(id, dir) {
-  const trip = activeTrip();
-  const items = itemsOf(trip);
-  const dayItems = items.filter(i => i.day === day);
-  const from = dayItems.findIndex(i => i.id === id);
-  const to = from + dir;
-  if (from < 0 || to < 0 || to >= dayItems.length) return;
-  setItems(trip, model.reorder(items, day, from, to));
-  render();
-}
-function toggleDone(id) {
-  const trip = activeTrip();
-  const set = doneSet(trip);
-  if (set.has(id)) set.delete(id); else set.add(id);
-  state.done[trip.id] = Array.from(set);
-  save();
-  closeDialog();
-  render();
-}
-function toggleChecklist(key) {
-  const trip = activeTrip();
-  const map = { ...checklistMap(trip) };
-  if (map[key]) delete map[key]; else map[key] = true;
-  state.checklist[trip.id] = map;
-  save();
-  render();
-}
+// ---- 웹 링크 공유 (TripWebLink.kt) -----------------------------------------
 
-function deleteWish(id) {
-  const trip = activeTrip();
-  if (!window.confirm("이 품목을 삭제할까요?")) return;
-  state.wishlist[trip.id] = wishOf(trip).filter(w => w.id !== id);
-  save(); closeDialog(); render();
+function round2(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
 }
-function deleteDuty(id) {
-  const trip = activeTrip();
-  if (!window.confirm("이 항목을 삭제할까요?")) return;
-  state.duty[trip.id] = dutyOf(trip).filter(d => d.id !== id);
-  save(); closeDialog(); render();
-}
-function toggleDutyRefund(id) {
-  const trip = activeTrip();
-  state.duty[trip.id] = dutyOf(trip).map(d => d.id === id ? { ...d, refunded: !d.refunded } : d);
-  save(); render();
-}
-function setDutyCabin(id, cabin) {
-  const trip = activeTrip();
-  state.duty[trip.id] = dutyOf(trip).map(d => d.id === id ? { ...d, cabin } : d);
-  save(); render();
-}
-function deleteTicket(id) {
-  const trip = activeTrip();
-  if (!window.confirm("이 티켓·예약을 삭제할까요?")) return;
-  state.tickets[trip.id] = ticketsOf(trip).filter(t => t.id !== id);
-  save(); closeDialog(); render();
-}
-
-async function copyText(text, btn) {
-  try { await navigator.clipboard.writeText(text); } catch { window.prompt("복사", text); }
-  if (btn) {
-    const old = btn.textContent;
-    btn.textContent = "복사됨";
-    setTimeout(() => { btn.textContent = old; }, 1200);
+function shareSymbol(trip) {
+  if (trip.currencySymbol) return trip.currencySymbol;
+  switch ((trip.currency || "").toUpperCase()) {
+    case "JPY": return "¥"; case "EUR": return "€"; case "THB": return "฿"; case "USD": return "$";
+    case "GBP": return "£"; case "CNY": return "¥"; case "TWD": return "NT$"; case "VND": return "₫";
+    case "KRW": return "₩"; case "AUD": return "A$"; case "SGD": return "S$"; case "HKD": return "HK$";
+    default: return "";
   }
 }
-async function shareUrl(url) {
-  if (navigator.share) { try { await navigator.share({ title: "XO Trip 공유", url }); } catch {} }
+const SHARE_SENSITIVE_MEMO = /(여권|passport|예약번호|booking|pnr|처방|처방전|병원|클리닉|의원|진료|주사|마운자로|약국|복용|카드|visa|mastercard|잔액|승인|결제|수령)/i;
+function shareSanitizeMemo(value) {
+  return String(value ?? "").split("\n").filter(line => !SHARE_SENSITIVE_MEMO.test(line)).join("\n").trim();
+}
+function shareRedact(value) {
+  let out = String(value ?? "");
+  out = out.replace(/(여권\s*(?:번호)?\s*[:：]?\s*)[A-Z0-9-]{5,}/gi, (m, h) => h + "••••");
+  out = out.replace(/((?:예약|booking)\s*(?:번호|코드|ref)?\s*[:：]?\s*)[A-Z0-9-]{5,}/gi, (m, h) => h + "••••");
+  out = out.replace(/(PNR\s*[:：]?\s*)[A-Z0-9]{5,}/gi, (m, h) => h + "••••");
+  out = out.replace(/\b[A-Z]\d{3}[A-Z]\d{4}\b/g, "••••");
+  out = out.replace(/\b[A-Z]{1,2}\d{7,9}\b/g, "••••");
+  return out;
+}
+function sharePut(target, key, value) {
+  const out = shareRedact(String(value ?? "").trim());
+  if (out) target[key] = out;
+}
+// 뷰어(Xo-trip-share)가 읽는 필드만 담은 문서 — 짧은 링크 서버 업로드에 쓴다.
+function viewerDoc(trip, items, tickets, title) {
+  const root = {};
+  sharePut(root, "id", trip.id);
+  sharePut(root, "title", title);
+  sharePut(root, "place", trip.place);
+  sharePut(root, "dateRange", trip.dateRange);
+  sharePut(root, "startDate", trip.startDate);
+  sharePut(root, "endDate", trip.endDate);
+  sharePut(root, "stay", trip.stay);
+  sharePut(root, "currency", trip.currency);
+  sharePut(root, "currencySymbol", shareSymbol(trip));
+  sharePut(root, "currencyUnit", trip.currencyUnit);
+  if (trip.krwPerUnit > 0) root.krwPerUnit = round2(trip.krwPerUnit);
+
+  const days = trip.days.filter(day => items.some(item => item.day === day.index)).map(day => {
+    const json = { index: day.index };
+    sharePut(json, "date", day.date);
+    sharePut(json, "weekday", day.weekday);
+    sharePut(json, "headline", day.headline);
+    sharePut(json, "summary", day.summary);
+    return json;
+  });
+  if (days.length) root.days = days;
+
+  root.items = items.map(item => {
+    const json = {};
+    sharePut(json, "id", item.id);
+    json.day = item.day;
+    sharePut(json, "time", item.time);
+    sharePut(json, "cat", item.cat);
+    sharePut(json, "title", item.title);
+    sharePut(json, "route", item.route);
+    sharePut(json, "memo", shareSanitizeMemo(item.memo));
+    if (item.cost != null && item.cost > 0) json.cost = item.cost;
+    sharePut(json, "status", item.status);
+    if (item.statusTone && item.statusTone !== "none") json.statusTone = item.statusTone;
+    if (item.lat != null && item.lon != null) { json.lat = item.lat; json.lon = item.lon; }
+    else sharePut(json, "mapQuery", item.mapQuery);
+    if (item.together) json.together = true;
+    return json;
+  });
+
+  if (tickets.length) {
+    root.tickets = tickets.map(ticket => {
+      const json = {};
+      sharePut(json, "type", ticket.type);
+      sharePut(json, "title", ticket.title);
+      sharePut(json, "subtitle", ticket.subtitle);
+      if (/^https?:\/\//i.test(String(ticket.url || ""))) json.url = String(ticket.url);
+      return json;
+    });
+  }
+  return root;
+}
+
+function newShareId() {
+  let id = "";
+  for (let i = 0; i < 8; i++) id += SHARE_ALPHABET[Math.floor(Math.random() * SHARE_ALPHABET.length)];
+  return id;
+}
+async function supabaseCall(path, method, body, extraHeaders = {}) {
+  const res = await fetch(SUPABASE_URL + "/rest/v1/" + path, {
+    method,
+    headers: {
+      apikey: SUPABASE_KEY,
+      Authorization: "Bearer " + SUPABASE_KEY,
+      "Content-Type": "application/json",
+      ...extraHeaders,
+    },
+    body: body == null ? undefined : JSON.stringify(body),
+  });
+  return { code: res.status, body: await res.text() };
+}
+async function uploadShared(title, payload) {
+  let lastError = "서버가 응답하지 않습니다";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const id = newShareId();
+    const res = await supabaseCall("shared_trips", "POST", { id, title: String(title || "").slice(0, 120), payload }, { Prefer: "return=minimal" });
+    if (res.code >= 200 && res.code < 300) return { id, url: SHARE_BASE + "?id=" + id };
+    if (res.code === 409) { lastError = "링크 번호가 겹쳤습니다"; continue; }
+    throw new Error("서버가 거절했습니다 (" + res.code + ")");
+  }
+  throw new Error(lastError);
+}
+async function fetchSharedPayload(shareId) {
+  const res = await supabaseCall("shared_trips?id=eq." + encodeURIComponent(shareId) + "&select=payload&limit=1", "GET", null);
+  if (res.code < 200 || res.code >= 300) throw new Error("공유 여행을 찾지 못했습니다 (" + res.code + ")");
+  let arr;
+  try { arr = JSON.parse(res.body); } catch { throw new Error("공유 여행을 읽지 못했습니다"); }
+  const row = Array.isArray(arr) ? arr[0] : null;
+  if (!row) throw new Error("공유 여행이 없습니다");
+  const payload = row.payload;
+  if (payload == null) throw new Error("공유 여행이 비어 있습니다");
+  return typeof payload === "string" ? JSON.parse(payload) : payload;
+}
+async function fetchReactions(shareId) {
+  const rpc = await supabaseCall("rpc/get_trip_reactions", "POST", { p_trip_id: shareId });
+  if (rpc.code >= 200 && rpc.code < 300) return parseReactions(rpc.body);
+  if (rpc.code !== 404) throw new Error("서버 오류 " + rpc.code);
+  const res = await supabaseCall("trip_reactions?trip_id=eq." + encodeURIComponent(shareId) + "&order=created_at.desc&limit=50", "GET", null);
+  if (res.code < 200 || res.code >= 300) throw new Error("서버 오류 " + res.code);
+  return parseReactions(res.body);
+}
+function parseReactions(body) {
+  let array;
+  try { array = JSON.parse(body); } catch { throw new Error("반응을 읽지 못했습니다"); }
+  if (!Array.isArray(array)) array = [];
+  const latest = new Map();
+  array.forEach(row => {
+    if (!row || typeof row !== "object") return;
+    const author = String(row.author || "").trim() || "친구";
+    const itemId = String(row.item_id || "");
+    const liked = row.liked === true;
+    const memo = String(row.memo || "");
+    const createdAt = String(row.created_at || "");
+    const key = author + "\u0000" + itemId;
+    if (!latest.has(key)) latest.set(key, { author, itemId, liked, memo, createdAt });
+  });
+  return Array.from(latest.values()).filter(r => r.liked || r.memo);
+}
+
+// 메이트별 짧은 링크 id 저장.
+function readShareLinks() {
+  try { return JSON.parse(localStorage.getItem(SHARE_LINKS_KEY)) || {}; } catch { return {}; }
+}
+function saveShareLinks(v) { try { localStorage.setItem(SHARE_LINKS_KEY, JSON.stringify(v)); } catch {} }
+function shareLinkId(trip, mate) { return readShareLinks()[trip.id + "\u0000" + mate] || null; }
+function setShareLinkId(trip, mate, id) {
+  const v = readShareLinks();
+  v[trip.id + "\u0000" + mate] = id;
+  saveShareLinks(v);
+}
+
+async function makeWholeLink() {
+  const trip = activeTrip();
+  if (!trip) return;
+  const link = await model.webLink(trip, itemsOf(trip), ticketsOf(trip));
+  if (!link) { toast("링크로 만들 일정이 없습니다"); return; }
+  showDialog("웹 링크로 공유", `
+    <p class="meta">${escape(trip.title)} · 일정 ${link.itemCount}건 · ${link.dayCount}일 · 링크 ${link.length}자</p>
+    ${link.tooLong ? `<p class="meta" style="color:var(--error)">링크가 8,000자보다 깁니다. 일부 메신저가 자를 수 있습니다.</p>` : ""}
+    <textarea class="link-box" readonly rows="3">${escape(link.url)}</textarea>
+    <div class="manage-actions">
+      <button type="button" class="button--primary" data-action="copy" data-copy="${escape(link.url)}">링크 복사</button>
+      ${navigator.share ? `<button type="button" class="button--outline" data-action="share-link" data-url="${escape(link.url)}">공유</button>` : ""}
+      <button type="button" class="button--outline" data-action="route-open" data-url="${escape(link.url)}">미리 열기</button>
+    </div>`);
+}
+
+function isMealOrFlight(item) {
+  if (["MEAL", "COFFEE", "DRINK", "FOOD"].includes(item.cat)) return true;
+  const title = String(item.title || "");
+  return ["항공", "공항", "하네다", "나리타", "인천", "김포", "탑승", "출국", "귀국", "비행"].some(w => title.includes(w));
+}
+function mateMarkMealFlight() {
+  const trip = activeTrip();
+  let count = 0;
+  const next = itemsOf(trip).map(item => {
+    if (!item.together && isMealOrFlight(item) && !model.isPrivate(item)) {
+      count++;
+      return { ...item, together: true, togetherMates: [] };
+    }
+    return item;
+  });
+  setItems(trip, next);
+  mateSelectedFor = "";
+  renderManagerSheet();
+  toast(count > 0 ? "식사·카페·항공 " + count + "건을 '함께'로 표시했습니다" : "새로 표시할 식사·항공 일정이 없습니다");
+}
+function mateUnshareAll() {
+  const trip = activeTrip();
+  const count = itemsOf(trip).filter(i => i.together).length;
+  setItems(trip, itemsOf(trip).map(item => ({ ...item, together: false, togetherMates: [] })));
+  mateSelectedFor = "";
+  renderManagerSheet();
+  toast(count > 0 ? "'함께' 표시 " + count + "건을 모두 껐습니다" : "'함께' 표시가 없습니다");
+}
+
+async function makeMateShortLink() {
+  const trip = activeTrip();
+  const mate = ($("#mate-name")?.value || "").trim();
+  if (!mate) { toast("메이트 이름을 입력해 주세요."); return; }
+  if (!state.mates.includes(mate)) { state.mates.push(mate); save(); }
+  const shared = model.shareableItems(itemsOf(trip), mate, mateSelected);
+  if (!shared.length) { toast("보낼 일정이 없습니다. 함께할 일정을 한 개 이상 체크해 주세요."); return; }
+  const title = trip.title + " · " + mate + " 함께";
+  const doc = viewerDoc(trip, shared, ticketsOf(trip).filter(t => t.type === "flight"), title);
+  try {
+    const short = await uploadShared(title, doc);
+    setShareLinkId(trip, mate, short.id);
+    showDialog("짧은 링크", `
+      <p class="meta">${escape(title)} · 일정 ${shared.length}건 · 링크 ${short.url.length}자</p>
+      <textarea class="link-box" readonly rows="2">${escape(short.url)}</textarea>
+      <div class="manage-actions">
+        <button type="button" class="button--primary" data-action="copy" data-copy="${escape(short.url)}">링크 복사</button>
+        ${navigator.share ? `<button type="button" class="button--outline" data-action="share-link" data-url="${escape(short.url)}">공유</button>` : ""}
+      </div>`);
+    loadMateReactions(mate);
+  } catch (error) {
+    toast(error.message || "짧은 링크를 만들지 못했습니다");
+  }
+}
+
+function itemLabelFor(itemId) {
+  const trip = activeTrip();
+  const item = trip ? itemsOf(trip).find(i => i.id === itemId) : null;
+  return item ? ["D" + item.day, item.time, item.title].filter(Boolean).join(" ") : itemId;
+}
+async function loadMateReactions(mate, announce) {
+  const trip = activeTrip();
+  const shareId = shareLinkId(trip, mate);
+  if (!shareId) { if (announce) toast("먼저 '짧은 링크 만들기'로 짧은 링크를 만들어 주세요"); return; }
+  mateReactionsCache[mate] = { loading: true, list: null, error: false };
+  renderManagerSheet();
+  try {
+    const list = await fetchReactions(shareId);
+    mateReactionsCache[mate] = { loading: false, list, error: false };
+  } catch (error) {
+    mateReactionsCache[mate] = { loading: false, list: null, error: true };
+  }
+  renderManagerSheet();
+}
+function reactionsHtml(mate) {
+  const trip = activeTrip();
+  const shareId = shareLinkId(trip, mate);
+  const cache = mateReactionsCache[mate] || { loading: false, list: null, error: false };
+  let line;
+  if (shareId == null) line = "링크 없음";
+  else if (cache.loading) line = "불러오는 중…";
+  else if (cache.error) line = "연결 실패";
+  else if (!cache.list || !cache.list.length) line = "반응 없음";
+  else line = cache.list.slice(0, 4).map(r =>
+    (r.liked ? "👍 " : "📝 ") + escape(r.author) + " · " + escape(itemLabelFor(r.itemId)) +
+    (r.memo ? " — \"" + escape(r.memo) + "\"" : "")).join("<br>");
+  return `<div class="mate-reactions">
+    <div class="mate-reactions-head">
+      <span class="kicker accent">친구 반응</span>
+      ${cache.list && cache.list.length ? `<span class="num-caption">${cache.list.length}개</span>` : ""}
+      <button type="button" class="text-button" data-action="mate-reactions" data-mate="${escape(mate)}">${cache.loading ? "불러오는 중…" : "새로고침"}</button>
+    </div>
+    <p class="mate-reaction-line">${line}</p>
+  </div>`;
+}
+
+// ---- 백업 (data/TripBackup.kt) --------------------------------------------
+
+function buildBackup(trip) {
+  const items = itemsOf(trip);
+  const tickets = ticketsOf(trip);
+  const wishlist = wishOf(trip);
+  const duty = dutyOf(trip);
+  const doneIds = Array.from(doneSet(trip));
+  const chkMap = checklistMap(trip);
+  const checked = doneIds.concat(Object.keys(chkMap).filter(k => chkMap[k]));
+  const rate = typeof xoRate === "function" ? xoRate(trip.id, trip.krwPerUnit > 0 ? trip.krwPerUnit : 1.0) : (trip.krwPerUnit || 0);
+  const usdKrw = typeof xoUsdKrw === "function" ? xoUsdKrw(trip.id) : 1380;
+  return {
+    schema: "xo-trip-backup/1",
+    app: "XO Trip",
+    appVersion: "1.5.2",
+    exportedAt: new Date().toISOString(),
+    trip: { id: trip.id, title: trip.title, place: trip.place, dateRange: trip.dateRange, startDate: trip.startDate, endDate: trip.endDate },
+    rate: { unit: trip.currencyUnit, krwPerUnit: round2(rate) },
+    schedule: { days: trip.days.length, itemCount: items.length, items: items.map(i => model.itemJson(i, true)) },
+    tickets: tickets.map(t => ({ id: t.id, type: t.type, title: t.title, subtitle: t.subtitle, code: t.code, note: t.note, url: t.url, phone: t.phone })),
+    shopping: {
+      wishlist: wishlist.map(w => ({ id: w.id, name: w.name, yen: w.yen, shop: w.shop, purchased: w.purchased, paidYen: w.paidYen })),
+      duty: duty.map(d => ({ id: d.id, name: d.name, yen: d.yen, refunded: d.refunded, cabin: d.cabin, payment: d.payment, date: d.date, currency: d.currency })),
+      usdKrw: round2(usdKrw),
+    },
+    progress: { checkedCount: checked.length, checked },
+  };
+}
+function backupSummary(parsed) {
+  return ["일정 " + parsed.items.length, "티켓 " + parsed.tickets.length, "위시 " + parsed.wishlist.length, "장부 " + parsed.duty.length, "체크 " + parsed.checked.length].join(" · ");
+}
+function parseBackup(raw) {
+  let root;
+  try { root = JSON.parse(raw); } catch { throw new Error("백업 파일을 읽을 수 없습니다."); }
+  if (!root || typeof root !== "object") throw new Error("백업 파일을 읽을 수 없습니다.");
+  if (!String(root.schema || "").startsWith("xo-trip-backup/")) throw new Error("XO Trip 백업 파일이 아닙니다.");
+  const tripObj = root.trip || {};
+  const schedule = root.schedule || {};
+  const itemsRaw = Array.isArray(schedule.items) ? schedule.items : root.items;
+  if (!Array.isArray(itemsRaw) || !itemsRaw.length) throw new Error("백업에 일정이 없습니다.");
+  const shopping = root.shopping || {};
+  const rateObj = root.rate || {};
+  const rate = (typeof rateObj.krwPerUnit === "number" && rateObj.krwPerUnit > 0) ? rateObj.krwPerUnit : null;
+  const usdKrw = (typeof shopping.usdKrw === "number" && shopping.usdKrw > 0) ? shopping.usdKrw : null;
+  return {
+    tripId: String(tripObj.id || ""),
+    tripTitle: String(tripObj.title || ""),
+    exportedAt: String(root.exportedAt || ""),
+    items: itemsRaw.map(i => model.parseItem(i)),
+    tickets: (Array.isArray(root.tickets) ? root.tickets : []).map(t => ({
+      id: String(t.id || ""), type: String(t.type || "other"), title: String(t.title || ""),
+      subtitle: String(t.subtitle || ""), code: String(t.code || ""), note: String(t.note || ""),
+      url: String(t.url || ""), phone: String(t.phone || ""),
+    })).filter(t => t.title),
+    wishlist: (Array.isArray(shopping.wishlist) ? shopping.wishlist : []).map(w => model.normalizeWish(w)),
+    duty: (Array.isArray(shopping.duty) ? shopping.duty : []).map(d => model.normalizeDuty(d)),
+    usdKrw,
+    rate,
+    checked: Array.isArray(root.progress && root.progress.checked) ? root.progress.checked : [],
+  };
+}
+function applyBackup(parsed) {
+  const trip = activeTrip();
+  if (!trip) return;
+  const tripId = trip.id;
+  const checked = Array.isArray(parsed.checked) ? parsed.checked : [];
+  const doneIds = checked.filter(k => !k.startsWith("chk:") && !k.startsWith("pack:"));
+  const chkMap = {};
+  checked.forEach(k => { if (k.startsWith("chk:") || k.startsWith("pack:")) chkMap[k] = true; });
+  state.items[tripId] = parsed.items;
+  state.tickets[tripId] = parsed.tickets;
+  state.wishlist[tripId] = parsed.wishlist;
+  state.duty[tripId] = parsed.duty;
+  state.done[tripId] = doneIds;
+  state.checklist[tripId] = chkMap;
+  if (parsed.rate && typeof xoSetRate === "function") xoSetRate(tripId, parsed.rate);
+  if (parsed.usdKrw && typeof xoSetUsdKrw === "function") xoSetUsdKrw(tripId, parsed.usdKrw);
+  save();
+  render();
+  renderManagerSheet();
+  toast("복원했습니다 · 일정 " + parsed.items.length + "건");
+}
+function saveBackupFile() {
+  const trip = activeTrip();
+  if (!trip) return;
+  download("xo-trip-" + fileSafe(trip.title) + "-backup.json", JSON.stringify(buildBackup(trip), null, 2));
+}
+function confirmRestoreBackup(parsed) {
+  pendingRestore = parsed;
+  const trip = activeTrip();
+  const other = parsed.tripId && parsed.tripId !== trip.id;
+  showDialog("백업을 불러올까요?", `
+    <p class="dialog-trip-title">${escape(parsed.tripTitle || "XO Trip 백업")}</p>
+    <p class="meta">${escape(backupSummary(parsed))}</p>
+    ${parsed.exportedAt ? `<p class="meta">${escape(parsed.exportedAt.replace("T", " ").slice(0, 16))} 저장</p>` : ""}
+    ${other ? `<p class="meta" style="color:var(--error)">다른 여행의 백업입니다. 지금 열린 '${escape(trip.title)}'에 덮어씁니다.</p>` : ""}
+    <p class="meta">이 여행의 일정·티켓·쇼핑·장부·환율·체크 상태가 통째로 바뀌고, 되돌릴 수 없습니다.</p>
+    <div class="manage-actions">
+      <button type="button" class="button--primary" data-action="backup-restore-confirm">복원</button>
+      <button type="button" class="text-button" data-action="dialog-close">취소</button>
+    </div>`);
+}
+
+// ---- 들어오는 공유 링크 (#d= · ?id=) --------------------------------------
+
+function base64UrlToBytes(b64) {
+  const b64str = String(b64 || "").replace(/-/g, "+").replace(/_/g, "/");
+  const pad = b64str.length % 4 ? "=".repeat(4 - (b64str.length % 4)) : "";
+  const bin = atob(b64str + pad);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+async function inflateRaw(bytes) {
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+async function decodeShareLink(payloadStr) {
+  const kind = payloadStr[0];
+  const b64 = payloadStr.slice(1);
+  const bytes = base64UrlToBytes(b64);
+  let data;
+  if (kind === "z") data = await inflateRaw(bytes);
+  else if (kind === "p") data = bytes;
+  else throw new Error("링크 형식이 아닙니다");
+  const text = new TextDecoder().decode(data);
+  return JSON.parse(text);
+}
+function offerIncomingTrip(obj) {
+  let trip;
+  try { trip = model.parseTrip(obj); } catch { toast("공유 일정을 읽지 못했습니다"); return; }
+  if (!trip.items.length) { toast("일정이 없는 여행입니다"); return; }
+  pendingImportRaw = obj;
+  showDialog("이 여행 추가", `
+    <p class="dialog-trip-title">${escape(trip.title)}</p>
+    <p class="meta">${escape([trip.place, trip.dateRange, "일정 " + trip.items.length + "건"].filter(Boolean).join(" · "))}</p>
+    <p class="meta">이 여행을 이 기기의 새 여행으로 추가합니다.</p>
+    <div class="manage-actions">
+      <button type="button" class="button--primary" data-action="import-addnew">이 여행 추가</button>
+      <button type="button" class="text-button" data-action="dialog-close">취소</button>
+    </div>`);
+}
+async function handleIncomingLink() {
+  try {
+    const query = new URLSearchParams(location.search);
+    const shareId = query.get("id");
+    if (shareId) {
+      const payload = await fetchSharedPayload(shareId);
+      offerIncomingTrip(payload);
+      return;
+    }
+    const hash = location.hash;
+    if (hash.startsWith("#d=")) {
+      const payload = await decodeShareLink(hash.slice(3));
+      offerIncomingTrip(payload);
+    }
+  } catch (error) {
+    toast(error.message || "공유 링크를 읽지 못했습니다");
+  }
+}
+
+// ---- AI 패널 동작 --------------------------------------------------------
+
+function currentAiTarget() {
+  try {
+    const saved = localStorage.getItem(AI_TARGET_KEY);
+    return AI_TARGETS.find(t => t.key === saved) || AI_TARGETS[0];
+  } catch { return AI_TARGETS[0]; }
+}
+function setAiTarget(key) {
+  try { localStorage.setItem(AI_TARGET_KEY, key); } catch {}
+}
+
+function currentJsonText() {
+  const trip = activeTrip();
+  return JSON.stringify(model.exportTrip(trip, itemsOf(trip), ticketsOf(trip)), null, 2);
+}
+
+function sendToAi(text, what) {
+  if (!copyToClipboard(text)) { toast("복사하지 못했습니다"); return; }
+  const target = currentAiTarget();
+  if (target.url) {
+    openExternal(target.url);
+    toast(`${what} 복사했습니다 · ${target.label}에 붙여넣으세요`);
+  } else {
+    toast(`${what} 복사했습니다 · 쓰는 AI 채팅에 붙여넣으세요`);
+  }
+}
+
+function saveUndo(trip, snapshot) {
+  try {
+    localStorage.setItem(UNDO_KEY, JSON.stringify({ tripId: trip.id, snapshot }));
+  } catch {}
+}
+function undoAvailable() {
+  try {
+    const u = JSON.parse(localStorage.getItem(UNDO_KEY) || "null");
+    return !!(u && u.tripId && state.trips[u.tripId] && u.snapshot);
+  } catch { return false; }
+}
+function restoreUndo() {
+  try {
+    const u = JSON.parse(localStorage.getItem(UNDO_KEY) || "null");
+    if (!u || !state.trips[u.tripId] || !u.snapshot) { toast("되돌릴 일정이 없습니다"); return; }
+    if (!saveTripObject(u.tripId, u.snapshot, { clearAll: false })) return;
+    localStorage.removeItem(UNDO_KEY);
+    render();
+    renderManagerSheet();
+    toast(`덮어쓰기 전 일정 ${model.parseTrip(u.snapshot).items.length}건으로 되돌렸습니다`);
+  } catch { toast("되돌릴 일정이 없습니다"); }
+}
+
+function isAiPrompt(raw) {
+  return raw.trim().startsWith("너는 여행 일정 편집자다") || raw.includes("[출력 규칙]");
+}
+
+function isAiEdit(raw, trip) {
+  const current = activeTrip();
+  return !!(current && (trip.id === current.id || raw.includes("xo-trip-roundtrip/1")));
+}
+
+function applyAiEdit(data, trip) {
+  const current = activeTrip();
+  const snapshot = model.exportTrip(current, itemsOf(current), ticketsOf(current));
+  const copy = { ...data, id: current.id, title: current.title };
+  if (!saveTripObject(current.id, copy, { clearAll: false, quiet: true })) return false;
+  saveUndo(current, snapshot);
+  render();
+  renderManagerSheet();
+  toast(`일정 ${trip.items.length}건으로 덮어썼습니다 · 바로 아래에서 되돌릴 수 있습니다`);
+  return true;
 }
 
 async function makeMateLink() {
   const trip = activeTrip();
   const mate = $("#mate-name")?.value.trim() || "";
-  if (!mate) { window.alert("메이트 이름을 입력해 주세요."); return; }
+  if (!mate) { toast("메이트 이름을 입력해 주세요."); return; }
   if (!state.mates.includes(mate)) { state.mates.push(mate); save(); }
   const result = await model.mateLink(trip, itemsOf(trip), ticketsOf(trip), mate, mateSelected);
-  if (!result) { window.alert("보낼 일정이 없습니다. 함께할 일정을 한 개 이상 체크해 주세요."); return; }
-  if (result.tooLong) window.alert("링크가 8,000자보다 깁니다. 링크 대신 JSON 내보내기를 사용하세요.");
+  if (!result) { toast("보낼 일정이 없습니다. 함께할 일정을 한 개 이상 체크해 주세요."); return; }
+  if (result.tooLong) toast("링크가 8,000자보다 깁니다. 일정 파일 내보내기를 사용하세요.");
   currentMate = mate;
   showDialog("공유 링크", `<p class="meta">${escape(result.title)} · 일정 ${result.itemCount}건 · ${result.dayCount}일차</p>
     <textarea class="link-box" readonly rows="3">${escape(result.url)}</textarea>
     <div class="manage-actions">
-      <button type="button" class="button" data-action="copy" data-copy="${escape(result.url)}">링크 복사</button>
-      ${navigator.share ? `<button type="button" class="button" data-action="share-link" data-url="${escape(result.url)}">공유</button>` : ""}</div>`);
+      <button type="button" class="button--primary" data-action="copy" data-copy="${escape(result.url)}">링크 복사</button>
+      ${navigator.share ? `<button type="button" class="button--outline" data-action="share-link" data-url="${escape(result.url)}">공유</button>` : ""}</div>`);
 }
 function exportMateJson() {
   const trip = activeTrip();
   const mate = $("#mate-name")?.value.trim() || "";
-  if (!mate) { window.alert("메이트 이름을 입력해 주세요."); return; }
+  if (!mate) { toast("메이트 이름을 입력해 주세요."); return; }
   if (!state.mates.includes(mate)) { state.mates.push(mate); save(); }
   const json = model.mateJson(trip, itemsOf(trip), ticketsOf(trip), mate, mateSelected);
-  if (!json) { window.alert("보낼 일정이 없습니다. 함께할 일정을 한 개 이상 체크해 주세요."); return; }
+  if (!json) { toast("보낼 일정이 없습니다. 함께할 일정을 한 개 이상 체크해 주세요."); return; }
   download(`xo-trip-mate-${fileSafe(mate)}.json`, JSON.stringify(json, null, 2));
 }
 
@@ -860,16 +1246,9 @@ function handleSubmit(kind, form) {
       startDate: v.get("startDate"), endDate: v.get("endDate"),
       currency: v.get("currency").trim(), timezone: v.get("timezone").trim(),
     });
-    state.trips[created.id] = created;
-    state.activeTripId = created.id;
-    day = 1; editing = false; spotFilter = 0;
-    save(); closeDialog(); navigate("schedule");
-    return;
-  }
-  if (kind === "paste") {
-    let raw;
-    try { raw = JSON.parse(new FormData(form).get("json")); } catch { window.alert("올바른 JSON이 아닙니다."); return; }
-    if (importTrip(raw)) { closeDialog(); navigate("schedule"); }
+    if (!saveTripObject(created.id, created)) return;
+    closeDialog();
+    navigate("schedule");
     return;
   }
   if (kind === "item") {
@@ -974,12 +1353,29 @@ document.addEventListener("click", async event => {
     case "phrases": openPhrases(); break;
     case "help": openHelp(); break;
     case "manage": openManage(); break;
-    case "mates": openMates(); break;
-    case "paste-json": openPaste(); break;
+    case "new-trip-ai": aiWizard.open(); break;
+    case "received-trip": aiWizard.received(); break;
+    case "sheet-close": closeSheet(); break;
+    case "dialog-close": closeDialog(); break;
+    case "open-trip": selectTrip(btn.dataset.id); break;
+    case "pick-trip": selectTrip(btn.dataset.id); closeSheet(); break;
+    case "delete-trip": deleteTrip(btn.dataset.id); break;
+    case "delete-trip-confirm": deleteTripConfirmed(btn.dataset.id); break;
+    case "manager-toggle": {
+      const panel = btn.dataset.panel;
+      managerPanel = managerPanel === panel ? "" : panel;
+      renderManagerSheet();
+      break;
+    }
+    case "ai-target": setAiTarget(btn.dataset.key); renderManagerSheet(); break;
+    case "ai-send-current": sendToAi(currentJsonText(), `일정 ${trip ? itemsOf(trip).length : 0}건을`); break;
+    case "ai-apply-clipboard": aiWizard.paste(); break;
+    case "ai-undo": restoreUndo(); break;
+    case "import-overwrite": importChoice("overwrite"); break;
+    case "import-addnew": importChoice("addnew"); break;
+    case "pass-tab": passSection = btn.dataset.tab; render(); break;
     case "new-trip": openNewTrip(); break;
     case "export-trip": exportTrip(); break;
-    case "pick-trip": selectTrip(btn.dataset.id); closeDialog(); break;
-    case "delete-trip": deleteTrip(btn.dataset.id); break;
     case "day": day = Number(btn.dataset.day); render(); break;
     case "edit-toggle": editing = !editing; render(); break;
     case "new-item": openItemEditor(null); break;
@@ -1010,11 +1406,25 @@ document.addEventListener("click", async event => {
     case "ticket-delete": deleteTicket(btn.dataset.id); break;
     case "copy": copyText(btn.dataset.copy, btn); break;
     case "phrase-card": { const c = trip?.showCards?.[Number(btn.dataset.index)]; if (c) openBigCard(c); break; }
+    case "phrase-speak": speakCard(btn.dataset.index); break;
     case "speak": speakNow(); break;
     case "bigcard-close": closeBigCard(); break;
-    case "mate-pick": currentMate = btn.dataset.mate; openMates(); break;
+    case "mate-pick": currentMate = btn.dataset.mate; renderManagerSheet(); break;
     case "mate-link": makeMateLink(); break;
     case "mate-json": exportMateJson(); break;
+    case "mate-short-link": makeMateShortLink(); break;
+    case "mate-meal-flight": mateMarkMealFlight(); break;
+    case "mate-unshare-all": mateUnshareAll(); break;
+    case "mate-reactions": loadMateReactions(btn.dataset.mate, true); break;
+    case "web-link": makeWholeLink(); break;
+    case "backup-save": saveBackupFile(); break;
+    case "backup-restore-confirm": {
+      const parsed = pendingRestore;
+      pendingRestore = null;
+      closeDialog();
+      if (parsed) applyBackup(parsed);
+      break;
+    }
     case "share-link": shareUrl(btn.dataset.url); break;
   }
 });
@@ -1031,11 +1441,11 @@ document.addEventListener("change", async event => {
   if (control.matches("[data-import]") && control.files[0]) {
     const file = control.files[0];
     try {
-      if (file.size > 4 * 1024 * 1024) throw new Error("4MB 이하 JSON 파일을 선택해 주세요.");
+      if (file.size > 4 * 1024 * 1024) throw new Error("4MB 이하 일정 파일을 선택해 주세요.");
       const raw = JSON.parse(await file.text());
-      if (importTrip(raw)) { closeDialog(); navigate("schedule"); }
+      importTripObject(raw);
     } catch (error) {
-      window.alert(error instanceof SyntaxError ? "올바른 JSON 파일이 아닙니다." : error.message);
+      toast(error instanceof SyntaxError ? "일정 파일을 읽을 수 없습니다." : error.message);
     } finally {
       control.value = "";
     }
@@ -1043,6 +1453,18 @@ document.addEventListener("change", async event => {
   if (control.matches("[data-mate-item]")) {
     const id = control.dataset.mateItem;
     if (control.checked) mateSelected.add(id); else mateSelected.delete(id);
+  }
+  if (control.matches("[data-backup-import]") && control.files[0]) {
+    const file = control.files[0];
+    try {
+      if (file.size > 8 * 1024 * 1024) throw new Error("8MB 이하 백업 파일을 선택해 주세요.");
+      const parsed = parseBackup(await file.text());
+      confirmRestoreBackup(parsed);
+    } catch (error) {
+      toast(error instanceof SyntaxError ? "백업 파일을 읽을 수 없습니다." : error.message);
+    } finally {
+      control.value = "";
+    }
   }
 });
 
@@ -1057,21 +1479,20 @@ document.addEventListener("input", event => {
     const mate = control.value.trim();
     const trip = activeTrip();
     const picker = $("#mate-picker");
+    currentMate = mate;
     if (picker && trip) {
-      if (!currentMate && mate) {
-        mateSelected = new Set(model.pickableItems(itemsOf(trip), mate)
+      if (mateSelectedFor !== mate) {
+        const pickable = model.pickableItems(itemsOf(trip), mate);
+        mateSelected = new Set(pickable
           .filter(i => i.together && (!i.togetherMates || !i.togetherMates.length || i.togetherMates.includes(mate)))
           .map(i => i.id));
+        mateSelectedFor = mate;
       }
-      currentMate = mate;
       picker.innerHTML = mate ? matePickerHtml(trip, mate) : `<p class="meta">이름을 입력하거나 고르면 함께할 일정을 고를 수 있습니다.</p>`;
     }
   }
 });
 
-$("#trip").addEventListener("change", event => {
-  if (event.target.value) selectTrip(event.target.value);
-});
 $(".skip").addEventListener("click", event => {
   event.preventDefault();
   $("#content").focus();
@@ -1081,10 +1502,22 @@ $("#bigcard").addEventListener("click", event => {
   if (event.target.closest("[data-action=speak]") || event.target.closest("[data-action=bigcard-close]")) return;
   closeBigCard();
 });
-window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
+$("#sheet").addEventListener("click", event => {
+  if (event.target === $("#sheet")) closeSheet();
+});
+$("#sheet").addEventListener("close", () => {
+  currentMate = ""; mateSelected = new Set(); mateSelectedFor = "";
+  managerPanel = "";
+});
+window.addEventListener("hashchange", () => {
+  closeSheet();
+  render();
+  window.scrollTo(0, 0);
+});
 
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 }
 
 render();
+handleIncomingLink();

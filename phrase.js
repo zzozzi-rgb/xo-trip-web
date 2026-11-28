@@ -1,0 +1,370 @@
+"use strict";
+
+// ---- 회화 시트 (PhraseSheet.kt · TranslationSheet.kt · PhraseSpeech.kt) -----
+// 문장 데이터는 phrases.js(globalThis.XO_PHRASES)에 있다.
+// 이 파일은 app.js 보다 먼저 읽히므로 app.js 함수(icon·render·toast…)는
+// 함수 안에서만, DOMContentLoaded 이후에만 부른다.
+
+const TRAVELER_KEY = "xo-trip-traveler-name";
+const CUSTOM_KEY = "xo-trip-custom-phrases";
+const CUSTOM_MAX = 12;
+
+let phraseFocusId = null;
+let phraseAllOpen = false;
+let phraseOpenCards = [];
+
+// ---- 이모지 제거 (Kotlin stripEmoji) --------------------------------------
+
+function stripPhraseEmoji(value) {
+  const s = String(value ?? "");
+  if (!s) return "";
+  let out = "";
+  for (let i = 0; i < s.length;) {
+    const code = s.codePointAt(i);
+    i += code > 0xffff ? 2 : 1;
+    const picto = (code >= 0x1f000 && code <= 0x1faff) ||
+      (code >= 0x2600 && code <= 0x27bf) ||
+      (code >= 0x2b00 && code <= 0x2bff) ||
+      code === 0xfe0f || code === 0x200d ||
+      (code >= 0x1f3fb && code <= 0x1f3ff);
+    if (!picto) out += String.fromCodePoint(code);
+  }
+  return out.replace(/[ \t]{2,}/g, " ").trim();
+}
+
+// ---- 저장: 예약자명 · 내 문장 ---------------------------------------------
+
+function readTravelerName() {
+  try { return localStorage.getItem(TRAVELER_KEY) || ""; } catch { return ""; }
+}
+function saveTravelerName(value) {
+  try { localStorage.setItem(TRAVELER_KEY, String(value).trim().slice(0, 24)); } catch {}
+}
+function readCustom() {
+  try {
+    const d = JSON.parse(localStorage.getItem(CUSTOM_KEY));
+    return {
+      phrases: Array.isArray(d && d.phrases) ? d.phrases : [],
+      tags: (d && d.tags && typeof d.tags === "object") ? d.tags : {},
+    };
+  } catch { return { phrases: [], tags: {} }; }
+}
+function saveCustom(data) {
+  try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(data)); } catch {}
+}
+function customPhrasesFor(lang) {
+  const data = readCustom();
+  const key = String(lang || "").toLowerCase();
+  if (!key) return data.phrases;
+  return data.phrases.filter(c => {
+    const tag = data.tags[c.japanese] || "";
+    return !tag || tag === key;
+  });
+}
+function addCustomPhrase(text, lang) {
+  const jp = String(text || "").trim();
+  if (!jp) return null;
+  const data = readCustom();
+  const existing = data.phrases.find(c => c.japanese === jp);
+  if (existing) return existing;
+  const newCard = { title: "내 문장", japanese: jp, korean: "", reading: "" };
+  data.phrases = [newCard, ...data.phrases].slice(0, CUSTOM_MAX);
+  data.tags[jp] = String(lang || "").toLowerCase();
+  saveCustom(data);
+  return newCard;
+}
+function removeCustomPhrase(jp) {
+  const data = readCustom();
+  const next = data.phrases.filter(c => c.japanese !== jp);
+  if (next.length === data.phrases.length) return;
+  delete data.tags[jp];
+  data.phrases = next;
+  saveCustom(data);
+}
+
+// ---- 말하기 (PhraseSpeech.kt: ja 는 0.92, 그 외 0.9) ----------------------
+
+function currentPhrasePack() {
+  const trip = activeTrip();
+  if (!trip) return null;
+  return globalThis.XO_PHRASES ? globalThis.XO_PHRASES.of(model.languageOf(trip)) : null;
+}
+function speakPhrase(text) {
+  if (!("speechSynthesis" in window)) return;
+  const line = stripPhraseEmoji(text).replace(/\n/g, " ").trim();
+  if (!line) return;
+  const pack = currentPhrasePack();
+  const utterance = new SpeechSynthesisUtterance(line);
+  utterance.lang = pack ? pack.locale : "en-US";
+  utterance.rate = (pack && pack.code === "ja") ? 0.92 : 0.9;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(utterance);
+}
+
+// ---- 큰 회화 카드 (BigPhraseDialog.kt) ------------------------------------
+
+function openBigCard(card) {
+  if (!card) return;
+  currentCard = card;
+  $("#bigcard-body").innerHTML = `
+    ${card.title ? `<span class="eyebrow">${escape(card.title)}</span>` : ""}
+    <p class="big-jp">${escape(stripPhraseEmoji(card.japanese))}</p>
+    ${card.reading ? `<p class="big-reading">${escape(card.reading)}</p>` : ""}
+    ${card.korean ? `<p class="big-kr">${escape(card.korean)}</p>` : ""}
+    ${"speechSynthesis" in window ? `<button type="button" class="bigcard-speak" data-action="speak">${icon("volume_up")}소리로 읽기</button>` : ""}
+    <span class="bigcard-hint">화면을 눌러 닫기</span>`;
+  $("#bigcard").hidden = false;
+}
+function closeBigCard() {
+  $("#bigcard").hidden = true;
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  currentCard = null;
+}
+function speakNow() {
+  if (currentCard) speakPhrase(currentCard.japanese);
+}
+function speakCard(index) {
+  const c = phraseOpenCards[Number(index)];
+  if (c) speakPhrase(c.japanese);
+}
+
+// ---- 시트 열기 ------------------------------------------------------------
+
+function openPhrases(focusItemId) {
+  const trip = activeTrip();
+  if (!trip) return;
+  phraseFocusId = focusItemId || null;
+  phraseAllOpen = false;
+  const pack = globalThis.XO_PHRASES ? globalThis.XO_PHRASES.of(model.languageOf(trip)) : null;
+  if (!pack) {
+    renderTranslationSheet(trip);
+  } else {
+    renderPhraseSheet(trip, pack);
+  }
+  openSheet();
+}
+
+function phraseSection(title, hint) {
+  return `<div class="phrase-section">
+    <span class="phrase-section-title">${escape(title)}</span>
+    ${hint ? `<span class="phrase-section-hint">${escape(hint)}</span>` : ""}
+  </div>`;
+}
+
+function phraseRowHtml(card, removable) {
+  const i = phraseOpenCards.length;
+  phraseOpenCards.push(card);
+  const jp = stripPhraseEmoji(card.japanese).replace(/\n/g, " / ");
+  return `<div class="phrase-row">
+    <button type="button" class="phrase-row-text" data-action="phrase-open" data-index="${i}">
+      ${card.title ? `<span class="phrase-kicker">${escape(card.title)}</span>` : ""}
+      <span class="phrase-jp">${escape(jp)}</span>
+      ${card.reading ? `<span class="phrase-reading">${escape(card.reading)}</span>` : ""}
+      ${card.korean ? `<span class="phrase-kr">${escape(card.korean)}</span>` : ""}
+    </button>
+    <button type="button" class="phrase-speak" data-action="phrase-play" data-index="${i}" aria-label="소리로 읽기">${icon("volume_up")}</button>
+    ${removable
+      ? `<button type="button" class="phrase-remove" data-action="phrase-remove" data-index="${i}" aria-label="지우기">${icon("close")}</button>`
+      : `<span class="phrase-chevron" aria-hidden="true">${icon("chevron_right")}</span>`}
+  </div>`;
+}
+
+function renderPhraseSheet(trip, pack) {
+  const P = globalThis.XO_PHRASES;
+  const name = readTravelerName();
+  const custom = customPhrasesFor(pack.code);
+
+  let focus = [];
+  if (phraseFocusId) focus = P.situationsFor(itemsOf(trip).find(i => i.id === phraseFocusId));
+  const focusedCards = P.focused(pack.code, focus, name);
+  const restGroups = P.situationOrder().filter(s =>
+    s !== "basic" && !focus.includes(s) && (pack.groups[s] || []).length);
+  const restCount = restGroups.reduce((n, s) => n + pack.groups[s].length, 0);
+  const tripCards = trip.showCards || [];
+
+  phraseOpenCards = [];
+  const sub = focus.length
+    ? "지금 상황에 맞는 문장부터 골랐습니다"
+    : pack.native + " · 상대에게 화면째로 보여주는 카드입니다";
+
+  const parts = [];
+  parts.push(`<div class="phrase-head">
+    <div class="phrase-head-text">
+      <h2 id="sheet-title">큰 글씨 ${escape(pack.label)}</h2>
+      <p class="meta">${escape(sub)}</p>
+    </div>
+    <a class="small-action" href="https://lens.google.com/" target="_blank" rel="noopener">${icon("photo_camera")}카메라 번역</a>
+    <button type="button" class="sheet-close" data-action="sheet-close" aria-label="닫기">${icon("close")}</button>
+  </div>`);
+
+  parts.push(`<button type="button" class="phrase-name" data-action="phrase-name">
+    <span class="phrase-name-label${name ? " filled" : ""}">${name ? "예약자명 · " + escape(name) : "예약자명 설정"}</span>
+  </button>`);
+
+  if (focusedCards.length) {
+    parts.push(phraseSection("지금 상황에 맞는 문장", focus.map(s => P.labelOf(pack, s)).join(" · ")));
+    focusedCards.forEach(c => parts.push(phraseRowHtml(c, false)));
+  }
+
+  if (tripCards.length) {
+    parts.push(phraseSection("이번 여행", ""));
+    tripCards.forEach(c => parts.push(phraseRowHtml(c, false)));
+  }
+
+  if (!focus.length) {
+    P.situationOrder().forEach(s => {
+      if (!(pack.groups[s] || []).length) return;
+      parts.push(phraseSection(P.labelOf(pack, s), ""));
+      pack.groups[s].forEach(c => parts.push(phraseRowHtml(c, false)));
+    });
+  } else if (restGroups.length) {
+    parts.push(phraseSection("다른 상황 문장", restCount + "개"));
+    parts.push(`<button type="button" class="phrase-fold" data-action="phrase-toggle" aria-expanded="${phraseAllOpen}">
+      <span>${phraseAllOpen ? "접기" : "펼쳐서 모두 보기"}</span>
+      <span class="phrase-fold-labels">${escape(restGroups.map(s => P.labelOf(pack, s)).join(" · "))}</span>
+      <span class="phrase-fold-sign">${phraseAllOpen ? "−" : "+"}</span>
+    </button>`);
+    if (phraseAllOpen) {
+      restGroups.forEach(s => {
+        parts.push(phraseSection(P.labelOf(pack, s), ""));
+        pack.groups[s].forEach(c => parts.push(phraseRowHtml(c, false)));
+      });
+    }
+  }
+
+  if (custom.length) {
+    parts.push(phraseSection("내 문장", "✕ 로 지우기"));
+    custom.forEach(c => parts.push(phraseRowHtml(c, true)));
+  }
+
+  parts.push(phraseSection("직접 입력", ""));
+  parts.push(`<div class="sheet-pad">
+    <textarea class="phrase-input" data-phrase-input rows="2" maxlength="120" placeholder="${escape(pack.label)}·영어·한국어 아무거나"></textarea>
+    <div class="phrase-input-actions">
+      <button type="button" class="text-button" data-action="phrase-clear">지우기</button>
+      <button type="button" class="button--primary" data-action="phrase-add">${icon("add")}크게 보기</button>
+    </div>
+  </div>`);
+
+  $("#sheet-body").innerHTML = parts.join("");
+}
+
+// ---- 번역 시트 (TranslationSheet.kt — 팩이 없는 언어) ---------------------
+
+function translateUrl(text, target) {
+  return "https://translate.google.com/?sl=ko&tl=" + encodeURIComponent(target) +
+    "&op=translate&text=" + encodeURIComponent(text);
+}
+
+function renderTranslationSheet(trip) {
+  const label = model.languageLabel(trip);
+  const code = model.languageOf(trip) || "en";
+  const hints = [
+    "이 주소로 가 주세요",
+    "예약한 이름으로 왔습니다",
+    "카드로 결제할 수 있나요?",
+    "이거 얼마예요?",
+    "화장실이 어디예요?",
+  ];
+  $("#sheet-body").innerHTML = `
+    <div class="phrase-head">
+      <div class="phrase-head-text">
+        <h2 id="sheet-title">현지어 · ${escape(label)}</h2>
+        <p class="meta">이 여행은 일본어권이 아닙니다. 한국어로 적으면 ${escape(label)}로 번역해 엽니다.</p>
+      </div>
+      <button type="button" class="sheet-close" data-action="sheet-close" aria-label="닫기">${icon("close")}</button>
+    </div>
+    <div class="sheet-pad">
+      <textarea class="phrase-input" data-translation-input rows="3" maxlength="180" placeholder="예: 이 주소로 가 주세요"></textarea>
+      <div class="phrase-input-actions">
+        <button type="button" class="button--primary" data-action="translation-open" data-target="${escape(code)}">${icon("translate")}번역 열기</button>
+        <button type="button" class="button--outline" data-action="translation-copy">복사</button>
+      </div>
+    </div>
+    ${phraseSection("자주 쓰는 한 줄", "")}
+    <div class="phrase-hints">${hints.map(h => `<button type="button" class="phrase-hint" data-action="translation-hint" data-text="${escape(h)}">${escape(h)}</button>`).join("")}</div>
+    <p class="meta sheet-pad">번역은 구글 번역(ko → ${escape(code)})으로 넘깁니다. 오프라인에서는 복사한 문장을 번역 앱에 붙여넣으세요.</p>`;
+}
+
+// ---- 예약자명 대화상자 -----------------------------------------------------
+
+function openPhraseName() {
+  const name = readTravelerName();
+  showDialog("예약자명", `<form class="editor" data-form="traveler-name">
+    <label>영문 이름 (예: SEO TAESIK)<input name="name" maxlength="24" value="${escape(name)}"></label>
+    <p class="meta">예약자 카드에만 쓰입니다. 비워 두면 이름 없이 그 언어의 기본 문장으로 보입니다.</p>
+    <div class="manage-actions"><button class="button">저장</button></div>
+  </form>`);
+}
+
+function reRenderPhraseSheet() {
+  const trip = activeTrip();
+  const pack = trip ? (globalThis.XO_PHRASES ? globalThis.XO_PHRASES.of(model.languageOf(trip)) : null) : null;
+  if (trip && pack) renderPhraseSheet(trip, pack);
+}
+
+// ---- 이벤트 ---------------------------------------------------------------
+
+document.addEventListener("click", event => {
+  const btn = event.target.closest("[data-action]");
+  if (!btn) return;
+  switch (btn.dataset.action) {
+    case "phrase-open": openBigCard(phraseOpenCards[Number(btn.dataset.index)]); break;
+    case "phrase-play": speakPhrase(phraseOpenCards[Number(btn.dataset.index)]?.japanese); break;
+    case "phrase-remove": {
+      const c = phraseOpenCards[Number(btn.dataset.index)];
+      if (c) removeCustomPhrase(c.japanese);
+      reRenderPhraseSheet();
+      break;
+    }
+    case "phrase-toggle":
+      phraseAllOpen = !phraseAllOpen;
+      reRenderPhraseSheet();
+      break;
+    case "phrase-add": {
+      const input = $("[data-phrase-input]");
+      const trip = activeTrip();
+      const pack = trip ? (globalThis.XO_PHRASES ? globalThis.XO_PHRASES.of(model.languageOf(trip)) : null) : null;
+      const added = addCustomPhrase(input ? input.value : "", pack ? pack.code : "");
+      if (!added) { toast("문장을 입력해 주세요."); break; }
+      if (input) input.value = "";
+      openBigCard(added);
+      break;
+    }
+    case "phrase-clear": {
+      const input = $("[data-phrase-input]");
+      if (input) input.value = "";
+      break;
+    }
+    case "phrase-name": openPhraseName(); break;
+    case "translation-hint": {
+      const input = $("[data-translation-input]");
+      if (input) input.value = btn.dataset.text;
+      break;
+    }
+    case "translation-open": {
+      const input = $("[data-translation-input]");
+      const text = (input ? input.value : "").trim();
+      if (!text) { toast("한국어 문장을 입력해 주세요."); break; }
+      openExternal(translateUrl(text, btn.dataset.target));
+      break;
+    }
+    case "translation-copy": {
+      const input = $("[data-translation-input]");
+      const text = (input ? input.value : "").trim();
+      if (!text) { toast("복사할 문장이 없습니다."); break; }
+      copyToClipboard(text);
+      toast("복사했습니다 · 번역 앱에 붙여넣으세요");
+      break;
+    }
+  }
+});
+
+document.addEventListener("submit", event => {
+  if (event.target.dataset.form !== "traveler-name") return;
+  event.preventDefault();
+  const name = new FormData(event.target).get("name");
+  saveTravelerName(String(name || ""));
+  closeDialog();
+  reRenderPhraseSheet();
+});

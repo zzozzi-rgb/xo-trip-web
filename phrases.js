@@ -1,0 +1,352 @@
+"use strict";
+
+// ---- 회화 문장 팩 (ui/LanguagePacks.kt · ui/JapanesePhrases.kt) -----------
+// 여행의 languageCode 로 팩을 고른다. 팩이 없으면 번역 시트로 간다.
+// ShowCard = { title, japanese, korean, reading } — trip-model.js 의 showCards 와 같은 모양.
+
+globalThis.XO_PHRASES = (() => {
+  const RESERVATION_TITLE = "예약자";
+
+  // 시트가 상황을 늘어놓는 순서. 긴급은 맨 뒤.
+  const SITUATION_ORDER = ["restaurant", "shop", "stay", "move", "basic", "emergency"];
+
+  const SITUATION_LABELS = {
+    restaurant: "식당 · 이자카야 · 카페",
+    shop: "카메라 · 빈티지 · 쇼핑",
+    stay: "호텔 · 짐 · 야마토",
+    move: "택시 · 이동",
+    basic: "어디서나",
+    emergency: "긴급 · 도움",
+  };
+
+  // 일본 밖의 여행에 쓰는 상황 이름.
+  const GENERIC_LABELS = {
+    restaurant: "식당 · 카페 · 계산",
+    shop: "쇼핑 · 상점",
+    stay: "숙소 · 짐 · 체크인",
+    move: "택시 · 길찾기",
+    basic: "어디서나",
+    emergency: "긴급 · 도움",
+  };
+
+  function card(title, japanese, reading, korean) {
+    return { title, japanese, korean, reading };
+  }
+
+  // ---- 일본어 (JapanesePhrases.kt 의 52문장) -------------------------------
+
+  const jaRestaurant = [
+    card("예약자", "予約しています。", "요야쿠 시테이마스", "예약했어요"),
+    card("인원", "2名です。", "니메- 데스", "2명입니다"),
+    card("예약 없이", "予約なしで2名です。", "요야쿠 나시데 니메- 데스", "예약 없이 2명입니다"),
+    card("영어 메뉴", "英語のメニューはありますか？", "에-고노 메뉴-와 아리마스카", "영어 메뉴 있나요?"),
+    card("오늘 추천", "今日のおすすめは何ですか？", "쿄-노 오스스메와 난데스카", "오늘 추천 메뉴가 뭔가요?"),
+    card("물 더", "お水をもう一杯ください。", "오미즈오 모- 잇파이 쿠다사이", "물 한 잔 더 주세요"),
+    card("따로 계산", "別々に会計できますか？", "베쓰베쓰니 카이케- 데키마스카", "따로 계산되나요?"),
+    card("카드", "カードは使えますか？", "카-도와 쓰카에마스카", "카드(트래블월렛) 되나요?"),
+    card("영수증", "領収書をお願いします。", "료-슈-쇼오 오네가이시마스", "영수증 부탁합니다"),
+    card("알레르기", "アレルギーがあります。\nこの料理に卵は入っていますか？", "아레루기-가 아리마스. 코노 료-리니 타마고와 하잇테이마스카", "알레르기가 있어요. 이 요리에 달걀이 들어 있나요?"),
+    card("계산", "お会計をお願いします。", "오카이케-오 오네가이시마스", "계산해 주세요"),
+    card("이거 주세요", "これをください。", "코레오 쿠다사이", "이거 주세요 (메뉴를 가리키며)"),
+    card("예약 시간", "予約した時間に来ました。", "요야쿠시타 지칸니 키마시타", "예약한 시간에 왔습니다"),
+    card("맛있다", "とても美味しいです。", "도테모 오이시-데스", "아주 맛있어요"),
+  ];
+
+  const jaShop = [
+    card("쇼케이스", "ショーケースの中の物を見せてもらえますか？", "쇼-케-스노 나카노 모노오 미세테 모라에마스카", "쇼케이스 안 실물 좀 볼 수 있을까요?"),
+    card("작동 테스트", "動作とシャッターを試してもいいですか？", "도-사토 샷타-오 타메시테모 이-데스카", "작동과 셔터 테스트해 봐도 되나요?"),
+    card("노출계", "露出計も見てもらえますか？", "로슈쓰케-모 미테 모라에마스카", "노출계도 봐 줄 수 있나요?"),
+    card("곰팡이·흠집", "レンズにカビや傷はありませんか？", "렌즈니 카비야 키즈와 아리마센카", "렌즈에 곰팡이나 흠집은 없나요?"),
+    card("필름 확인", "フィルムを入れて確認できますか？", "휘루무오 이레테 카쿠닌 데키마스카", "필름을 넣어서 확인할 수 있나요?"),
+    card("면세", "免税できますか？", "멘제- 데키마스카", "면세(Tax-Free) 되나요?"),
+    card("면세 카운터", "免税カウンターはどこですか？", "멘제- 카운타-와 도코데스카", "면세 카운터가 어디예요?"),
+    card("입어보기", "試着してもいいですか？", "시챠쿠 시테모 이-데스카", "입어봐도 될까요?"),
+    card("다른 사이즈", "他のサイズはありますか？", "호카노 사이즈와 아리마스카", "다른 사이즈 있나요?"),
+    card("가격", "これはいくらですか？", "코레와 이쿠라데스카", "이거 얼마예요?"),
+    card("쿠폰", "このクーポンは使えますか？", "코노 쿠-폰와 쓰카에마스카", "이 쿠폰 쓸 수 있나요?"),
+    card("재고", "在庫はありますか？", "자이코와 아리마스카", "재고 있나요?"),
+    card("봉투", "袋をお願いします。", "후쿠로오 오네가이시마스", "봉투 주세요"),
+  ];
+
+  const jaStay = [
+    card("체크인", "チェックインをお願いします。", "쳇쿠인오 오네가이시마스", "체크인 부탁합니다"),
+    card("체크인 전 짐", "チェックイン前に荷物を預かってもらえますか？", "쳇쿠인 마에니 니모쓰오 아즈캇테 모라에마스카", "체크인 전에 짐 맡길 수 있나요?"),
+    card("체크아웃 후 짐", "チェックアウト後、荷物を預かってもらえますか？", "쳇쿠아우토 고, 니모쓰오 아즈캇테 모라에마스카", "체크아웃 후 짐 맡길 수 있나요?"),
+    card("냉장 보관", "薬なので、冷蔵庫で保管してもらえますか？", "쿠스리 나노데, 레-조-코데 호칸시테 모라에마스카", "약이라서 냉장 보관 부탁해도 될까요?"),
+    card("야마토 수령", "ヤマト運輸の荷物を受け取りに来ました。", "야마토 운슈-노 니모쓰오 우케토리니 키마시타", "야마토 운수 짐을 받으러 왔습니다"),
+    card("여권", "パスポートはこちらです。", "파스포-토와 코치라데스", "여권 여기 있습니다"),
+    card("수령 번호", "番号は132032です。", "방고-와 이치산니-제로산니 데스", "번호는 132032입니다 (수령 코드)"),
+    card("착불", "着払いで払います。", "챠쿠바라이데 하라이마스", "착불로 결제하겠습니다"),
+    card("조식 시간", "朝食は何時からですか？", "쵸-쇼쿠와 난지카라데스카", "조식은 몇 시부터인가요?"),
+    card("와이파이", "客室のWi-Fiパスワードを教えてください。", "캬쿠시쓰노 와이파이 파스와-도오 오시에테 쿠다사이", "객실 와이파이 비밀번호 알려 주세요"),
+  ];
+
+  const jaMove = [
+    card("이 주소로", "この住所までお願いします。", "코노 주-쇼마데 오네가이시마스", "이 주소까지 가 주세요"),
+    card("이 지도로", "この地図の場所までお願いします。", "코노 지즈노 바쇼마데 오네가이시마스", "이 지도에 나온 곳까지 가 주세요"),
+    card("하네다 T3", "羽田空港第3ターミナルまでお願いします。", "하네다 쿠-코- 다이산 타-미나루마데 오네가이시마스", "하네다 공항 제3터미널로 가 주세요"),
+    card("여기서 내려주세요", "ここで降ろしてください。", "코코데 오로시테 쿠다사이", "여기서 내려 주세요"),
+    card("카드 결제", "カードで払えますか？", "카-도데 하라에마스카", "카드로 결제되나요?"),
+    card("몇 분?", "この住所まで何分くらいですか？", "코노 주-쇼마데 난푼 쿠라이데스카", "이 주소까지 몇 분쯤 걸리나요?"),
+    card("신주쿠역", "新宿駅まで行きたいです。", "신주쿠에키마데 이키타이데스", "신주쿠역까지 가고 싶어요"),
+  ];
+
+  const jaBasic = [
+    card("도움", "日本語ができません。\n英語でお願いします。", "니혼고가 데키마센. 에-고데 오네가이시마스", "일본어를 못해요. 영어로 부탁합니다"),
+    card("화장실", "トイレはどこですか？", "토이레와 도코데스카", "화장실이 어디예요?"),
+    card("사진", "写真を撮ってもいいですか？", "샤신오 톳테모 이-데스카", "사진 찍어도 될까요?"),
+    card("감사", "ありがとうございます。", "아리가토- 고자이마스", "고맙습니다"),
+    card("실례", "すみません。", "스미마센", "실례합니다 · 죄송합니다"),
+    card("ATM", "近くにATMはありますか？", "치카쿠니 에-티-엠와 아리마스카", "근처에 ATM 있나요?"),
+    card("무료 와이파이", "無料のWi-Fiはありますか？", "무료-노 와이파이와 아리마스카", "무료 와이파이 있나요?"),
+    card("이게 뭐예요", "これは何ですか？", "코레와 난데스카", "이게 뭐예요?"),
+  ];
+
+  const packs = {
+    ja: {
+      code: "ja",
+      label: "일본어",
+      native: "日本語",
+      locale: "ja-JP",
+      reservation: name => name + " で予約しています。",
+      labels: {},
+      groups: {
+        restaurant: jaRestaurant,
+        shop: jaShop,
+        stay: jaStay,
+        move: jaMove,
+        basic: jaBasic,
+      },
+    },
+
+    en: {
+      code: "en",
+      label: "영어",
+      native: "English",
+      locale: "en-US",
+      reservation: name => "I have a reservation under the name " + name + ".",
+      labels: GENERIC_LABELS,
+      groups: {
+        restaurant: [
+          card("예약자", "I have a reservation.", "아이 해브 어 레저베이션", "예약했어요"),
+          card("인원", "A table for two, please.", "어 테이블 포 투, 플리즈", "두 명 자리 주세요"),
+          card("예약 없이", "No reservation — do you have a table for two?", "노 레저베이션, 두 유 해브 어 테이블 포 투", "예약은 없는데 두 명 자리 있나요?"),
+          card("메뉴", "Could we see the menu, please?", "쿠드 위 씨 더 메뉴, 플리즈", "메뉴판 좀 볼 수 있을까요?"),
+          card("오늘 추천", "What do you recommend today?", "왓 두 유 레커멘드 투데이", "오늘 뭐가 맛있나요?"),
+          card("알레르기", "I'm allergic to eggs.\nDoes this dish contain eggs?", "아임 얼러직 투 에그즈. 더즈 디스 디시 컨테인 에그즈", "달걀 알레르기가 있어요. 이 요리에 달걀이 들어 있나요?"),
+          card("계산", "Could we have the bill, please?", "쿠드 위 해브 더 빌, 플리즈", "계산해 주세요"),
+          card("카드", "Do you take cards?", "두 유 테이크 카즈", "카드(트래블월렛) 되나요?"),
+        ],
+        shop: [
+          card("가격", "How much is this?", "하우 머치 이즈 디스", "이거 얼마예요?"),
+          card("입어보기", "May I try this on?", "메이 아이 트라이 디스 온", "입어봐도 될까요?"),
+          card("다른 사이즈", "Do you have this in another size?", "두 유 해브 디스 인 어나더 사이즈", "다른 사이즈 있나요?"),
+          card("면세", "Is tax refund available?", "이즈 택스 리펀드 어베일러블", "택스리펀 되나요?"),
+          card("봉투", "Could I have a bag, please?", "쿠드 아이 해브 어 백, 플리즈", "봉투 주세요"),
+        ],
+        stay: [
+          card("체크인", "I'd like to check in, please.", "아이드 라이크 투 체크 인, 플리즈", "체크인할게요"),
+          card("체크인 전 짐", "Could you keep my luggage until check-in?", "쿠드 유 키프 마이 러기지 언틸 체크인", "체크인 전에 짐 맡길 수 있나요?"),
+          card("와이파이", "What's the Wi-Fi password?", "왓츠 더 와이파이 패스워드", "와이파이 비밀번호가 뭔가요?"),
+        ],
+        move: [
+          card("이 주소로", "Could you take me to this address, please?", "쿠드 유 테이크 미 투 디스 어드레스, 플리즈", "이 주소까지 가 주세요"),
+          card("이 지도로", "Please take me to this place on the map.", "플리즈 테이크 미 투 디스 플레이스 온 더 맵", "지도에 나온 이곳으로 가 주세요"),
+          card("공항", "To the airport, please.", "투 디 에어포트, 플리즈", "공항으로 가 주세요"),
+          card("몇 분?", "How long does it take to get there?", "하우 롱 더즈 잇 테이크 투 겟 데어", "거기까지 얼마나 걸리나요?"),
+          card("여기서 내려주세요", "Please let me off here.", "플리즈 렛 미 오프 히어", "여기서 내려 주세요"),
+          card("역", "How do I get to the station?", "하우 두 아이 겟 투 더 스테이션", "역까지 어떻게 가나요?"),
+        ],
+        basic: [
+          card("영어가 서툴러요", "Sorry, my English isn't good.\nCould you speak slowly?", "쏘리, 마이 잉글리시 이즌트 굿. 쿠드 유 스픽 슬로울리", "영어가 서툴러요. 천천히 말해 주시겠어요?"),
+          card("화장실", "Where is the restroom?", "웨어 이즈 더 레스트룸", "화장실이 어디예요?"),
+          card("감사", "Thank you very much.", "땡큐 베리 머치", "정말 고맙습니다"),
+        ],
+        emergency: [
+          card("도움", "Help me, please!", "헬프 미, 플리즈", "도와주세요!"),
+          card("병원·구급차", "I need a hospital.\nPlease call an ambulance.", "아이 니드 어 하스피틀. 플리즈 콜 언 앰뷸런스", "병원에 가야 해요. 구급차를 불러 주세요"),
+          card("약국", "Where is the nearest pharmacy?", "웨어 이즈 더 니어리스트 파마시", "가장 가까운 약국이 어디예요?"),
+          card("여권 분실", "I lost my passport.", "아이 로스트 마이 패스포트", "여권을 잃어버렸어요"),
+        ],
+      },
+    },
+
+    th: {
+      code: "th",
+      label: "태국어",
+      native: "ไทย",
+      locale: "th-TH",
+      reservation: name => "ผมจองไว้ในชื่อ " + name + " ครับ",
+      labels: GENERIC_LABELS,
+      groups: {
+        restaurant: [
+          card("예약자", "ผมจองโต๊ะไว้ครับ", "폼 종 또 와이 크랍", "예약했어요"),
+          card("인원", "ขอโต๊ะสำหรับสองคนครับ", "커 또 쌈랍 썽 콘 크랍", "두 명 자리 주세요"),
+          card("예약 없이", "ไม่ได้จองไว้ มีโต๊ะสำหรับสองคนไหมครับ", "마이 다이 종 와이, 미 또 쌈랍 썽 콘 마이 크랍", "예약은 없는데 두 명 자리 있나요?"),
+          card("메뉴", "ขอเมนูหน่อยครับ", "커 메누 노이 크랍", "메뉴판 주세요"),
+          card("오늘 추천", "วันนี้มีอะไรแนะนำครับ", "완니 미 아라이 냄남 크랍", "오늘 뭐가 맛있나요?"),
+          card("알레르기", "ผมแพ้ไข่ อาหารนี้ใส่ไข่ไหมครับ", "폼 패 카이. 아한 니 싸이 카이 마이 크랍", "달걀 알레르기가 있어요. 이 요리에 달걀이 들어 있나요?"),
+          card("계산", "เช็คบิลหน่อยครับ", "첵빌 노이 크랍", "계산해 주세요"),
+          card("카드", "จ่ายด้วยบัตรได้ไหมครับ", "짜이 두아이 밧 다이 마이 크랍", "카드(트래블월렛) 되나요?"),
+        ],
+        shop: [
+          card("가격", "อันนี้เท่าไหร่ครับ", "안 니 타오라이 크랍", "이거 얼마예요?"),
+          card("입어보기", "ลองได้ไหมครับ", "롱 다이 마이 크랍", "입어봐도 될까요?"),
+          card("다른 사이즈", "มีไซส์อื่นไหมครับ", "미 싸이 윈 마이 크랍", "다른 사이즈 있나요?"),
+          card("면세", "ขอคืนภาษีได้ไหมครับ", "커 큰 파시 다이 마이 크랍", "택스리펀 되나요?"),
+          card("봉투", "ขอถุงหน่อยครับ", "커 퉁 노이 크랍", "봉투 주세요"),
+        ],
+        stay: [
+          card("체크인", "เช็คอินครับ", "첵인 크랍", "체크인할게요"),
+          card("체크인 전 짐", "ฝากกระเป๋าไว้ก่อนเช็คอินได้ไหมครับ", "팍 끄라빠오 와이 껀 첵인 다이 마이 크랍", "체크인 전에 짐 맡길 수 있나요?"),
+          card("와이파이", "รหัสไวไฟคืออะไรครับ", "라핫 와이파이 크으 아라이 크랍", "와이파이 비밀번호가 뭔가요?"),
+        ],
+        move: [
+          card("이 주소로", "ช่วยไปตามที่อยู่นี้ครับ", "추아이 빠이 땀 티 유 니 크랍", "이 주소까지 가 주세요"),
+          card("이 지도로", "ไปที่จุดนี้ในแผนที่ครับ", "빠이 티 쭐 니 나이 팬 티 크랍", "지도에 나온 이곳으로 가 주세요"),
+          card("공항", "ไปสนามบินครับ", "빠이 사남빈 크랍", "공항으로 가 주세요"),
+          card("몇 분?", "ไปถึงใช้เวลานานเท่าไหร่ครับ", "빠이 특 차이 웨라 난 타오라이 크랍", "거기까지 얼마나 걸리나요?"),
+          card("여기서 내려주세요", "จอดตรงนี้ครับ", "쩟 뜨롱 니 크랍", "여기서 내려 주세요"),
+          card("역", "สถานีรถไฟอยู่ที่ไหนครับ", "싸타니 롯파이 유 티나이 크랍", "기차역이 어디예요?"),
+        ],
+        basic: [
+          card("태국어가 서툴러요", "ผมพูดภาษาไทยไม่เก่ง ช่วยพูดช้าหน่อยครับ", "폼 푹 파사 타이 마이 껑, 추아이 푹 차 노이 크랍", "태국어가 서툴러요. 천천히 말해 주시겠어요?"),
+          card("화장실", "ห้องน้ำอยู่ที่ไหนครับ", "헝남 유 티나이 크랍", "화장실이 어디예요?"),
+          card("감사", "ขอบคุณครับ", "콥쿤 크랍", "정말 고맙습니다"),
+        ],
+        emergency: [
+          card("도움", "ช่วยด้วยครับ", "추아이 두아이 크랍", "도와주세요!"),
+          card("병원·구급차", "ผมต้องไปโรงพยาบาล ช่วยเรียกรถพยาบาลด้วยครับ", "폼 똥 빠이 롱파야반, 추아이 리악 롯파야반 두아이 크랍", "병원에 가야 해요. 구급차를 불러 주세요"),
+          card("약국", "ร้านขายยาที่ใกล้ที่สุดอยู่ที่ไหนครับ", "란 카이야 티 글라이 티쑤 유 티나이 크랍", "가장 가까운 약국이 어디예요?"),
+          card("여권 분실", "พาสปอร์ตหายครับ", "파삿뽀 하이 크랍", "여권을 잃어버렸어요"),
+        ],
+      },
+    },
+
+    fr: {
+      code: "fr",
+      label: "프랑스어",
+      native: "Français",
+      locale: "fr-FR",
+      reservation: name => "J'ai une réservation au nom de " + name + ".",
+      labels: GENERIC_LABELS,
+      groups: {
+        restaurant: [
+          card("예약자", "J'ai une réservation.", "제 우네 레제르바시옹", "예약했어요"),
+          card("인원", "Une table pour deux, s'il vous plaît.", "윈 따블 푸르 되, 실부플레", "두 명 자리 주세요"),
+          card("예약 없이", "Sans réservation — avez-vous une table pour deux ?", "상 레제르바시옹, 아베부 윈 따블 푸르 되", "예약은 없는데 두 명 자리 있나요?"),
+          card("메뉴", "La carte, s'il vous plaît.", "라 카르트, 실부플레", "메뉴판 주세요"),
+          card("오늘 추천", "Qu'est-ce que vous recommandez aujourd'hui ?", "케스크 부 르코망데 오주르뒤이", "오늘 뭐가 맛있나요?"),
+          card("알레르기", "Je suis allergique aux œufs.\nCe plat contient-il des œufs ?", "즈 쒸 자레르지크 오 죄. 스 플라 콩티엥틸 데 죄", "달걀 알레르기가 있어요. 이 요리에 달걀이 들어 있나요?"),
+          card("계산", "L'addition, s'il vous plaît.", "라디시옹, 실부플레", "계산서 주세요"),
+          card("카드", "Vous acceptez les cartes ?", "부 자크셉테 레 카르트", "카드(트래블월렛) 되나요?"),
+        ],
+        shop: [
+          card("가격", "Combien ça coûte ?", "콩비앙 싸 쿠트", "이거 얼마예요?"),
+          card("입어보기", "Je peux l'essayer ?", "즈 뿌 레세예", "입어봐도 될까요?"),
+          card("다른 사이즈", "Avez-vous une autre taille ?", "아베부 윈 오트르 타유", "다른 사이즈 있나요?"),
+          card("면세", "La détaxe, c'est possible ?", "라 데탁스, 세 포시블", "택스리펀 되나요?"),
+          card("봉투", "Un sac, s'il vous plaît.", "앙 사크, 실부플레", "봉투 주세요"),
+        ],
+        stay: [
+          card("체크인", "Je voudrais m'enregistrer, s'il vous plaît.", "즈 부드레 망르지스트레, 실부플레", "체크인할게요"),
+          card("체크인 전 짐", "Pouvez-vous garder mes bagages avant l'enregistrement ?", "부베부 가르데 메 바가주 아방 랑르지스트르망", "체크인 전에 짐 맡길 수 있나요?"),
+          card("와이파이", "Quel est le mot de passe du Wi-Fi ?", "켈 에 르 모 드 파스 뒤 위피", "와이파이 비밀번호가 뭔가요?"),
+        ],
+        move: [
+          card("이 주소로", "À cette adresse, s'il vous plaît.", "아 세트 아드레스, 실부플레", "이 주소까지 가 주세요"),
+          card("이 지도로", "Emmenez-moi à cet endroit sur la carte, s'il vous plaît.", "앙므네 무아 아 세 탕드루아 쉬르 라 카르트, 실부플레", "지도에 나온 이곳으로 가 주세요"),
+          card("공항", "À l'aéroport, s'il vous plaît.", "아 레로포르, 실부플레", "공항으로 가 주세요"),
+          card("몇 분?", "Combien de temps pour y aller ?", "콩비앙 드 탕 푸르 이 알레", "거기까지 얼마나 걸리나요?"),
+          card("여기서 내려주세요", "Arrêtez-vous ici, s'il vous plaît.", "아레테 부 이시, 실부플레", "여기서 세워 주세요"),
+          card("역", "Où est la station de métro la plus proche ?", "우 에 라 스타시옹 드 메트로 라 플뤼 프로슈", "가장 가까운 지하철역이 어디예요?"),
+        ],
+        basic: [
+          card("프랑스어가 서툴러요", "Je ne parle pas très bien français.\nVous pouvez parler lentement ?", "즈 느 팔르 파 트레 비앙 프랑세. 부 부베 팔레 랑트망", "프랑스어가 서툴러요. 천천히 말해 주시겠어요?"),
+          card("화장실", "Où sont les toilettes ?", "우 송 레 투알레트", "화장실이 어디예요?"),
+          card("감사", "Merci beaucoup.", "메르시 보쿠", "정말 고맙습니다"),
+        ],
+        emergency: [
+          card("도움", "Aidez-moi, s'il vous plaît !", "에데 무아, 실부플레", "도와주세요!"),
+          card("병원·구급차", "J'ai besoin d'un médecin.\nAppelez une ambulance, s'il vous plaît.", "제 브장 됭 메드쌩. 아플레 윈 앙뷜랑스, 실부플레", "의사가 필요해요. 구급차를 불러 주세요"),
+          card("약국", "Où est la pharmacie la plus proche ?", "우 에 라 파르마시 라 플뤼 프로슈", "가장 가까운 약국이 어디예요?"),
+          card("여권 분실", "J'ai perdu mon passeport.", "제 페르뒤 몽 파스포르", "여권을 잃어버렸어요"),
+        ],
+      },
+    },
+  };
+
+  // ---- 상황 → 문장 그룹 매핑 (JapanesePhrases.kt situationsFor) ------------
+
+  const STAY_WORDS = ["야마토", "마운자로", "호텔", "체크인", "체크아웃", "짐", "벨데스크", "수령", "숙소"];
+  const SHOP_WORDS = ["쇼핑", "돈키호테", "빈티지", "카메라", "마트", "드럭", "상점가", "쿠폰"];
+  const MOVE_WORDS = ["택시", "공항", "이동", "출발", "복귀", "하네다", "김포"];
+  const EMERGENCY_WORDS = ["병원", "약국", "응급", "구급", "진료", "의원", "아프", "분실"];
+  const MEAL_WORDS = ["저녁", "점심", "아침", "카페", "이자카야", "라멘", "초밥", "스시", "덮밥", "장어", "돈카츠", "소바", "텐푸라", "커피"];
+
+  function situationsFor(item) {
+    if (!item) return [];
+    const found = [];
+    if (["MEAL", "DRINK", "COFFEE", "JAZZ"].includes(item.cat)) found.push("restaurant");
+    if (["CAMERA", "CLOTHES", "PHOTO"].includes(item.cat)) found.push("shop");
+    if (["MOVE", "WALK"].includes(item.cat)) found.push("move");
+    const text = item.title || "";
+    if (STAY_WORDS.some(w => text.includes(w))) found.push("stay");
+    if (SHOP_WORDS.some(w => text.includes(w))) found.push("shop");
+    if (MOVE_WORDS.some(w => text.includes(w))) found.push("move");
+    if (MEAL_WORDS.some(w => text.includes(w))) found.push("restaurant");
+    if (EMERGENCY_WORDS.some(w => text.includes(w))) found.push("emergency");
+    return found.filter((s, i) => found.indexOf(s) === i);
+  }
+
+  function of(code) {
+    const key = String(code || "").trim().toLowerCase();
+    return packs[key] || null;
+  }
+
+  function has(code) {
+    return of(code) != null;
+  }
+
+  function labelOf(pack, situation) {
+    return (pack.labels && pack.labels[situation]) || SITUATION_LABELS[situation] || situation;
+  }
+
+  function cards(pack, situation, name) {
+    const base = pack.groups[situation] || [];
+    const n = String(name || "").trim();
+    if (!n || !pack.reservation) return base;
+    return base.map(c => (c.title === RESERVATION_TITLE
+      ? { title: c.title, japanese: pack.reservation(n), korean: n + " 이름으로 예약했어요", reading: c.reading }
+      : c));
+  }
+
+  // 지금 상황에 맞는 문장들 — 상황에 맞는 것부터, 마지막에 '어디서나'.
+  function focused(code, situations, name) {
+    const pack = packs[String(code || "").toLowerCase()] || packs.ja;
+    const picked = (situations || [])
+      .filter(s => (pack.groups[s] || []).length)
+      .filter((s, i, a) => a.indexOf(s) === i);
+    if (!picked.length) return [];
+    const out = [];
+    const seen = new Set();
+    picked.forEach(s => cards(pack, s, name).forEach(c => {
+      if (!seen.has(c.japanese)) { seen.add(c.japanese); out.push(c); }
+    }));
+    if (picked.includes("basic")) return out;
+    return out.concat(cards(pack, "basic", name));
+  }
+
+  return {
+    packs,
+    of,
+    has,
+    situationOrder: () => SITUATION_ORDER,
+    situationLabels: SITUATION_LABELS,
+    labelOf,
+    cards,
+    situationsFor,
+    focused,
+    RESERVATION_TITLE,
+  };
+})();

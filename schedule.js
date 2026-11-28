@@ -1,0 +1,1115 @@
+"use strict";
+
+// ---- 일정 (ScheduleScreen.kt / TripStatusBanner.kt / SpotsScreen.kt) --------
+
+let statusOpen = false;
+let detailId = null;
+let spotsQuery = "";
+let spotsFilterIndex = 0;
+let spotsNearby = false;
+let snackTimer = null;
+
+// status "완료" 도 체크된 일정으로 본다 — 체크 원 하나만 완료 신호.
+function effectiveDone(trip) {
+  const set = doneSet(trip);
+  itemsOf(trip).forEach(item => { if (item.status === "완료") set.add(item.id); });
+  return set;
+}
+function isItemDone(item, done) {
+  return done.has(item.id) || item.status === "완료";
+}
+function showUndoSnackbar(message, label, action, ms = 5000) {
+  let el = document.getElementById("undo-snack");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "undo-snack";
+    el.className = "undo-snack";
+    el.setAttribute("role", "status");
+    document.body.appendChild(el);
+  }
+  el.innerHTML = `<span>${escape(message)}</span><button type="button">${escape(label)}</button>`;
+  el.classList.add("show");
+  clearTimeout(snackTimer);
+  const btn = el.querySelector("button");
+  btn.onclick = () => {
+    clearTimeout(snackTimer);
+    el.classList.remove("show");
+    action();
+  };
+  snackTimer = setTimeout(() => el.classList.remove("show"), ms);
+}
+
+const RESTORE_PATH = "M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8z";
+const SUBWAY_PATH = "M12 2c-4 0-8 .5-8 4v9.5C4 17.43 5.57 19 7.5 19L6 20.5v.5h12v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V6c0-3.5-3.58-4-8-4zM7.5 17c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm3.5-7H6V6h5v4zm2 0V6h5v4h-5zm3.5 7c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z";
+
+function restoreIcon() {
+  return `<svg class="icon" aria-hidden="true" fill="currentColor"><path d="${RESTORE_PATH}"/></svg>`;
+}
+function subwayIcon() {
+  return `<svg class="icon" aria-hidden="true" fill="currentColor"><path d="${SUBWAY_PATH}"/></svg>`;
+}
+function stripEmojiLocal(value) {
+  const s = String(value ?? "");
+  if (!s) return "";
+  let out = "";
+  for (let i = 0; i < s.length; ) {
+    const code = s.codePointAt(i);
+    i += code > 0xffff ? 2 : 1;
+    const picto = (code >= 0x1f000 && code <= 0x1faff) ||
+      (code >= 0x2600 && code <= 0x27bf) ||
+      (code >= 0x2b00 && code <= 0x2bff) ||
+      code === 0xfe0f || code === 0x200d ||
+      (code >= 0x1f3fb && code <= 0x1f3ff);
+    if (!picto) out += String.fromCodePoint(code);
+  }
+  return out.replace(/[ \t]{2,}/g, " ").trim();
+}
+
+function schedulePage(trip) {
+  const items = itemsOf(trip);
+  const done = effectiveDone(trip);
+  if (!trip.days.length) day = 1;
+  else if (!trip.days.some(d => d.index === day)) day = trip.days[0].index;
+  const dayIndex = day;
+  const dayItems = items.filter(i => i.day === dayIndex);
+  const next = model.nextStop(trip, items, Array.from(done));
+  const parts = [];
+  parts.push(statusBar(trip));
+  if (next) parts.push(nextHero(trip, next));
+  parts.push(dayTabs(trip, items, dayIndex));
+  parts.push(dayHeader(trip, dayIndex, dayItems, done));
+  parts.push(iconRow(dayIndex));
+  parts.push(timeline(trip, dayItems, done, next, dayIndex));
+  return parts.join("");
+}
+
+// ---- A. 상태 배너 ----------------------------------------------------------
+
+function statusMiniText(trip) {
+  const phase = model.tripPhase(trip);
+  const chk = trip.checklist || [];
+  const pack = trip.packing || [];
+  const chkDone = chk.filter(c => checklistMap(trip)["chk:" + c.key]).length;
+  const packDone = pack.filter(p => checklistMap(trip)["pack:" + p.key]).length;
+  const total = chk.length + pack.length;
+  if (phase === "BEFORE") {
+    if (total > 0) {
+      const detail = [chk.length ? `출발 전 ${chk.length}` : "", pack.length ? `짐 ${pack.length}` : ""].filter(Boolean).join(" · ");
+      return `준비 ${chkDone + packDone}/${total}` + (detail ? ` (${detail})` : "");
+    }
+    return model.ddayLabel(trip) || "여행 전";
+  }
+  if (phase === "DURING") return "여행 중 · " + (model.ddayLabel(trip) || "1일차");
+  if (phase === "AFTER") return "여행 끝";
+  return "여행 정보";
+}
+
+// 출발 3시간 전부터 탑승 시각까지 — 상태 줄에 탑승권 열기 칩을 보여준다.
+function flightSoon(trip) {
+  if (typeof allFlights !== "function" || typeof flightDateTime !== "function") return null;
+  const now = Date.now();
+  const soon = allFlights(trip).find(({ pass }) => {
+    const at = flightDateTime(trip, pass);
+    if (!at) return false;
+    const diff = at.getTime() - now;
+    return diff >= 0 && diff <= 3 * 3600 * 1000;
+  });
+  return soon || null;
+}
+
+function statusBar(trip) {
+  const text = statusMiniText(trip);
+  const soon = flightSoon(trip);
+  return `<section class="status-row${soon ? " has-flight" : ""}">
+    <button type="button" class="status-pill" data-action="status-toggle" aria-expanded="${statusOpen}">
+      <span class="status-dot" aria-hidden="true"></span>
+      <span class="status-text">${escape(text)}</span>
+      ${icon("chevron_down", "status-chev" + (statusOpen ? " open" : ""))}
+    </button>
+    ${soon ? `<button type="button" class="flight-open-chip" data-action="quick-pass">${icon("flight")}<span>탑승권 열기</span></button>` : ""}
+  </section>${statusOpen ? statusPanel(trip) : ""}`;
+}
+
+function statusPanel(trip) {
+  const phase = model.tripPhase(trip);
+  const items = itemsOf(trip);
+  const done = effectiveDone(trip);
+  if (phase === "BEFORE") {
+    const days = model.ddayLabel(trip) || "D-?";
+    const chk = trip.checklist || [];
+    const pack = trip.packing || [];
+    const chkDone = chk.filter(c => checklistMap(trip)["chk:" + c.key]).length;
+    const packDone = pack.filter(p => checklistMap(trip)["pack:" + p.key]).length;
+    let headline = `체크리스트 ${chkDone}/${chk.length}`;
+    if (pack.length) headline += ` · 짐 ${packDone}/${pack.length}`;
+    const t = ticketsOf(trip).length;
+    const r = (trip.reservations || []).length;
+    return `<div class="status-panel">
+      <span class="kicker accent">여행 준비 · ${escape(days)}</span>
+      <p class="status-headline">${escape(headline)}</p>
+      <p class="meta">티켓 ${t}건 · 예약 ${r}건이 이 기기에 저장돼 있습니다.</p>
+      <button type="button" class="button small" data-action="offline-prep">출국 전 오프라인 준비</button>
+    </div>`;
+  }
+  if (phase === "DURING") {
+    const next = model.nextStop(trip, items, Array.from(done));
+    return `<div class="status-panel">
+      <span class="kicker accent">여행 중 · ${escape(model.ddayLabel(trip) || "1일차")}</span>
+      ${next
+        ? `<button type="button" class="status-headline status-link" data-action="next-open" data-id="${escape(next.id)}">다음 일정 · ${escape(next.time)}  ${escape(next.title)}</button>`
+        : `<p class="status-headline">오늘 일정을 모두 마쳤습니다</p>`}
+      <p class="meta">${next ? "탭하면 상세를 엽니다" : "바우처·티켓은 패스 탭에 있습니다"}</p>
+    </div>`;
+  }
+  if (phase === "AFTER") {
+    const count = items.filter(i => i.status !== "취소").length;
+    return `<div class="status-panel">
+      <span class="kicker accent">여행 후 · 마무리</span>
+      <p class="status-headline">일정 ${count}건을 한 장으로</p>
+      <p class="meta">인스타그램 4:5 비율 · 갤러리 저장 또는 바로 공유</p>
+      <button type="button" class="button small" data-action="summary-card">인스타 4:5 요약 카드 만들기</button>
+    </div>`;
+  }
+  return "";
+}
+
+// ---- B. 다음 일정 ----------------------------------------------------------
+
+function headTitle(title) {
+  const s = String(title || "");
+  const idx = s.indexOf(" (");
+  const t = (idx >= 0 ? s.slice(0, idx) : s).trim();
+  return t || s;
+}
+
+function mdWeekday(date, weekday) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date || ""));
+  if (!m) return String(date || "");
+  return `${+m[2]}/${+m[3]}${weekday ? `(${weekday})` : ""}`;
+}
+
+function nextKicker(trip, next) {
+  const phase = model.tripPhase(trip);
+  const plan = trip.days.find(d => d.index === next.day);
+  const when = plan && plan.date ? mdWeekday(plan.date, plan.weekday) : "";
+  if (phase === "BEFORE") {
+    return ["첫 일정", [when, next.time].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
+  }
+  if (phase !== "DURING") return ["다음 일정", next.time].filter(Boolean).join(" · ");
+  const start = Date.parse(trip.startDate);
+  const local = model.dateInZone(new Date(), trip.timezone);
+  if (Number.isNaN(start) || !local) return ["다음 일정", next.time].filter(Boolean).join(" · ");
+  const elapsed = (Date.parse(local.date) - start) / 86400000;
+  const offset = Math.round(next.day - 1 - elapsed);
+  const dayLabel = offset === 0 ? "오늘" : offset === 1 ? "내일" : `${next.day}일차`;
+  let text = ["다음 일정", [dayLabel, next.time].filter(Boolean).join(" ")].join(" · ");
+  if (offset === 0) {
+    const abs = model.itemAbsMinutes(next);
+    const diff = abs == null ? null : abs - (elapsed * 1440 + local.minutes);
+    if (diff != null && diff > 0) text += ` · ${diff}분 후`;
+  }
+  return text;
+}
+
+function nextHero(trip, next) {
+  return `<button type="button" class="next-hero" data-action="next-open" data-id="${escape(next.id)}">
+    <span class="next-contour" aria-hidden="true"></span>
+    <span class="next-main">
+      <span class="kicker light">${escape(nextKicker(trip, next))}</span>
+      <span class="next-title">${escape(headTitle(next.title))}</span>
+      <span class="next-sub">${escape(catLabel(trip, next.cat))} · ${next.day}일차</span>
+    </span>
+    <span class="next-arrow" aria-hidden="true">→</span>
+  </button>`;
+}
+
+// ---- C. 날짜 탭 ------------------------------------------------------------
+
+function dayTabs(trip, items, current) {
+  return `<div class="days" role="group" aria-label="일차 선택" style="padding:0 18px">${trip.days.map(d => {
+    const count = items.filter(i => i.day === d.index).length;
+    const dateLine = [d.date, d.weekday].filter(Boolean).join(" ");
+    const sub = [dateLine, count ? `${count}곳` : ""].filter(Boolean).join(" · ");
+    return `<button type="button" class="daytab ${d.index === current ? "on" : ""}" data-action="day" data-day="${d.index}">
+      <strong>DAY ${d.index}</strong>
+      <span class="day-rule" aria-hidden="true"></span>
+      <small>${escape(sub)}</small></button>`;
+  }).join("")}</div>`;
+}
+
+function dayHeader(trip, dayIndex, dayItems, done) {
+  const plan = trip.days.find(d => d.index === dayIndex);
+  const title = plan ? (plan.headline || plan.summary || "") : "";
+  const doneCount = dayItems.filter(i => isItemDone(i, done)).length;
+  return `<div class="day-header">
+    ${title ? `<h2 class="day-title">${escape(title)}</h2>` : `<span class="day-title"></span>`}
+    <span class="day-count">${doneCount} / ${dayItems.length} 완료</span>
+  </div>`;
+}
+
+// ---- D. 아이콘 줄 ----------------------------------------------------------
+
+function labeledIcon(iconHtml, label, action, extra = "", filled = false) {
+  return `<button type="button" class="icon-action labeled${filled ? " filled" : ""}" data-action="${action}"${extra} aria-label="${escape(label)}">
+    <span class="icon-box">${iconHtml}</span>
+    <span class="icon-label">${escape(label)}</span>
+  </button>`;
+}
+
+function iconRow() {
+  if (editing) {
+    return `<div class="icon-row labeled-row">
+      ${labeledIcon(icon("add"), "일정 추가", "new-item", "", true)}
+      ${labeledIcon(restoreIcon(), "원본 복구", "restore-day")}
+      <span class="icon-spacer"></span>
+      ${labeledIcon(icon("check"), "완료", "edit-toggle", "", true)}
+    </div>`;
+  }
+  return `<div class="icon-row labeled-row">
+    ${labeledIcon(icon("place"), "가 볼 곳", "spots-open")}
+    ${labeledIcon(icon("map"), "동선", "day-route")}
+    ${labeledIcon(icon("group"), "일행 위치", "mates-locate")}
+    ${labeledIcon(icon("flight"), "출국 준비", "offline-prep")}
+    ${labeledIcon(icon("schedule"), "시간 정리", "recalc-day")}
+    ${labeledIcon(icon("edit"), "편집", "edit-toggle")}
+  </div>`;
+}
+
+// ---- E. 타임라인 -----------------------------------------------------------
+
+function pinColor(key, label) {
+  const u = String(key).toUpperCase();
+  const l = label || "";
+  if (["MEAL", "COFFEE", "CAFE", "DRINK", "JAZZ"].includes(u) || l.includes("식사") || l.includes("커피") || l.includes("술")) return "#9E441F";
+  if (u === "MOVE" || u === "TRANSIT" || l.includes("이동")) return "#245D72";
+  if (u === "STAY" || l.includes("숙소")) return "#70512D";
+  return "#28684D";
+}
+
+// RouteEstimator.kt 아이디어(오프라인): 직선 거리 × 1.3, 70 m/분.
+function haversineMeters(a, b) {
+  const R = 6371000;
+  const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLon = (b.lon - a.lon) * rad;
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(s));
+}
+
+function legBetween(from, to) {
+  if (!from || !to || from.id === to.id) return null;
+  if (from.lat == null || from.lon == null || to.lat == null || to.lon == null) return null;
+  const straight = haversineMeters(from, to);
+  if (straight > 60000) return null;
+  const meters = straight * 1.3;
+  if (meters <= 2500) {
+    return { minutes: Math.max(1, Math.ceil(meters / 70)), meters: Math.round(meters), mode: "WALK" };
+  }
+  const km = meters / 1000;
+  const near = Math.min(km, 10);
+  const far = Math.max(0, km - 10);
+  const riding = near / 22 * 60 + far / 32 * 60;
+  return { minutes: Math.ceil(riding) + 8, meters: Math.round(meters), mode: "TRANSIT" };
+}
+
+function legLabel(leg) {
+  const d = leg.meters >= 1000
+    ? (leg.meters / 1000).toFixed(1) + "km"
+    : leg.meters >= 100 ? Math.round(leg.meters / 10) + "0m" : leg.meters + "m";
+  return `${leg.mode === "WALK" ? "도보" : "전철·택시"} ${leg.minutes}분 · ${d}`;
+}
+
+function dayLegMap(dayItems) {
+  const map = {};
+  let located = null;
+  dayItems.forEach(item => {
+    if (item.cat !== "MOVE" && located) {
+      const leg = legBetween(located, item);
+      if (leg) map[item.id] = leg;
+    }
+    if (item.lat != null && item.lon != null) located = item;
+  });
+  return map;
+}
+
+function legRowHtml(leg) {
+  const iconHtml = leg.mode === "WALK" ? icon("directions_walk") : subwayIcon();
+  return `<div class="leg-row">${iconHtml}<span>${escape(legLabel(leg))}</span></div>`;
+}
+
+function timeline(trip, dayItems, done, next, dayIndex) {
+  if (!dayItems.length) {
+    return `<p class="empty schedule-empty">이 날은 일정이 없습니다. 편집 → 일정 추가로 넣을 수 있습니다.</p>`;
+  }
+  const legs = dayLegMap(dayItems);
+  return `<ol class="timeline">${dayItems.map((item, index) => {
+    const checked = done.has(item.id);
+    const cancelled = item.statusTone === "muted" && item.status === "취소";
+    const isNext = next && next.id === item.id;
+    return timelineRow(trip, item, index, dayItems.length, legs[item.id], checked, cancelled, isNext);
+  }).join("")}</ol>`;
+}
+
+function timelineRow(trip, item, index, count, leg, isDone, cancelled, isNext) {
+  const status = item.status && item.status !== "-" && item.status !== "완료" ? item.status : "";
+  const tone = (isDone || cancelled) ? "muted" : (item.statusTone || "none");
+  const cat = catLabel(trip, item.cat);
+  const color = pinColor(item.cat, cat);
+  const routeLines = String(item.route || "").split("\n");
+  const memoLines = String(item.memo || "").split("\n");
+  const summary = routeLines.concat(memoLines).map(l => stripEmojiLocal(l)).find(l => l.trim())
+    || (item.durationMinutes > 0 ? `${cat} · ${item.durationMinutes}분` : cat);
+  return `<li class="${isNext ? "next" : ""}" style="--pin:${color}">
+    <div class="tl-rail"><span class="pin">${String(index + 1).padStart(2, "0")}</span></div>
+    <div class="tl-col">
+      ${leg ? legRowHtml(leg) : ""}
+      <article class="stop ${isDone || cancelled ? "done" : ""}">
+        <div class="stop-top">
+          <time>${escape(item.time || "—")}</time>
+          <span class="stop-cat">${escape(cat)}</span>
+          ${item.isFixedTime ? `<span class="tag-pin" title="고정 시간">${icon("push_pin")}</span>` : ""}
+          ${item.together ? `<span class="tag-pin" title="메이트와 함께">${icon("group")}</span>` : ""}
+          ${status ? `<span class="tag ${escape(tone)}">${escape(status)}</span>` : ""}
+          ${editing ? "" : `<button type="button" class="stop-check" data-action="done" data-id="${escape(item.id)}" aria-pressed="${isDone}" aria-label="완료"><span aria-hidden="true">${isDone ? "✓" : ""}</span></button>`}
+        </div>
+        <button type="button" class="stop-title" data-action="item-detail" data-id="${escape(item.id)}" style="${cancelled ? "text-decoration:line-through;color:var(--on-surface-variant)" : ""}">${escape(item.title)}</button>
+        <p class="stop-note">${escape(summary)}</p>
+        ${editing ? `<div class="stop-edit">
+          <button type="button" class="text-button" data-action="item-up" data-id="${escape(item.id)}" ${index === 0 ? "disabled" : ""}>↑</button>
+          <button type="button" class="text-button" data-action="item-down" data-id="${escape(item.id)}" ${index === count - 1 ? "disabled" : ""}>↓</button>
+          <button type="button" class="text-button" data-action="item-edit" data-id="${escape(item.id)}">수정</button>
+          <button type="button" class="text-button danger" data-action="item-delete" data-id="${escape(item.id)}">삭제</button>
+        </div>` : ""}
+      </article>
+    </div>
+  </li>`;
+}
+
+// ---- F. 일정 상세 시트 -----------------------------------------------------
+
+function isMovementStop(item) {
+  return item.cat === "MOVE" || item.cat === "WALK" || /항공|비행기|출국|귀국|이동/.test(item.title || "");
+}
+
+function japaneseNameOf(item) {
+  const m = /[（(]([^()（）]*[ぁ-んァ-ヶ一-龯][^()（）]*)[)）]/.exec(item.title || "");
+  const jp = m ? m[1].trim() : "";
+  return jp || item.mapQuery || item.title || "";
+}
+
+function directionsUrl(item) {
+  const q = item.mapQuery || item.title || "";
+  return "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(q);
+}
+function taxiUrl(item) {
+  const q = item.mapQuery || item.title || "";
+  return "https://m.uber.com/ul/?action=setPickup&pickup=my_location&dropoff[formatted_address]=" + encodeURIComponent(q);
+}
+function placeLabelOf(item) {
+  const fromMap = String(item.mapQuery || "").trim();
+  let titleHead = String(item.title || "").trim().split("—")[0].split("(")[0].split("/")[0].trim();
+  const colon = titleHead.indexOf(":");
+  if (colon >= 1 && colon <= 8 && !/[0-9]/.test(titleHead.slice(0, colon))) {
+    titleHead = titleHead.slice(colon + 1).trim();
+  }
+  let label = (fromMap && fromMap.length <= 24) ? fromMap : (titleHead || fromMap);
+  if (label.length > 24) label = label.slice(0, 23).trimEnd() + "…";
+  return label;
+}
+
+function openItemDetail(item) {
+  detailId = item.id;
+  renderItemDetail();
+}
+
+function renderItemDetail() {
+  const trip = activeTrip();
+  const item = itemsOf(trip).find(i => i.id === detailId);
+  if (!item) { closeSheet(); return; }
+  const done = effectiveDone(trip).has(item.id);
+  const lang = model.languageOf(trip);
+  const showCost = item.cost != null && (item.cost > 0 || !isMovementStop(item));
+  const links = ticketMatcherRelated(item, ticketsOf(trip), trip.reservations || []);
+  const wishes = relatedWishes(item, wishOf(trip));
+  const mates = state.mates || [];
+  const addr = item.mapQuery || item.title || "";
+  const cat = catLabel(trip, item.cat);
+
+  $("#sheet-body").innerHTML = `
+    <div class="sheet-head">
+      <span class="kicker accent">SCHEDULE · ${item.day}일차</span>
+      <div class="sheet-title-row">
+        <h2 id="sheet-title">${escape(item.title)}</h2>
+        <button type="button" class="sheet-close" data-action="sheet-close" aria-label="닫기">${icon("close")}</button>
+      </div>
+    </div>
+    <div class="detail-body">
+      <div class="detail-head">
+        <span class="detail-time">${escape(item.time || "—")}</span>
+        <span class="detail-meta">${item.durationMinutes}분 · ${escape(cat)}${item.isFixedTime ? " · 고정 시간" : ""}</span>
+        ${item.status && item.status !== "-" && item.status !== "완료" ? `<span class="tag ${escape(item.statusTone || "none")}">${escape(item.status)}</span>` : ""}
+      </div>
+      ${showCost ? `<div class="detail-cost"><span class="amount">${escape(money(item.cost, trip))}</span>${krw(item.cost, trip) ? `<span class="meta">${escape(krw(item.cost, trip))}</span>` : ""}</div>` : ""}
+      ${item.route ? `<div class="detail-kicker">이동</div>${String(item.route).split("\n").filter(l => l.trim()).map(l => `<div class="detail-route-line"><span class="meta">·</span><span>${escape(stripEmojiLocal(l))}</span></div>`).join("")}` : ""}
+      ${item.memo ? `<div class="detail-kicker">메모</div><div class="detail-block">${escape(stripEmojiLocal(item.memo))}</div>` : ""}
+      <div class="detail-kicker">함께 하는 일정</div>
+      <div class="together-row">
+        <span class="switch-label">${item.together ? "메이트와 함께하는 일정" : "나만 보는 일정"}</span>
+        <button type="button" class="filter-pill ${item.together ? "on" : ""}" data-action="together-toggle" data-id="${escape(item.id)}" data-on="${!item.together}" aria-pressed="${item.together}">${item.together ? "함께" : "나만"}</button>
+      </div>
+      ${item.together && mates.length > 1 ? `<div class="mate-pills">${mates.map(m => {
+        const all = !item.togetherMates || item.togetherMates.length === 0;
+        const sel = all || item.togetherMates.includes(m);
+        return `<button type="button" class="filter-pill ${sel ? "on" : ""}" data-action="together-mate" data-id="${escape(item.id)}" data-mate="${escape(m)}" aria-pressed="${sel}">${escape(m)}</button>`;
+      }).join("")}</div>` : ""}
+      <div class="detail-kicker">바우처 · 티켓 · 쿠폰</div>
+      ${links.length ? links.map(l => linkedTicketHtml(l)).join("") : `<p class="meta detail-block">이 일정에 연결된 티켓·쿠폰이 없습니다. 패스 탭에서 추가하면 여기에도 나타납니다.</p>`}
+      <div class="detail-kicker">이 장소에서 살 것</div>
+      ${wishes.length ? wishes.map(w => wishInlineHtml(w, trip)).join("") : `<p class="meta detail-block">이 장소와 연결된 위시리스트가 없습니다.</p>`}
+      <button type="button" class="detail-addwish" data-action="detail-add-wish" data-id="${escape(item.id)}">+ 이 장소 살 것 추가</button>
+      <div class="detail-actions">
+        <a class="button" href="${escape(directionsUrl(item))}" target="_blank" rel="noopener">${icon("place")}구글맵 길찾기</a>
+        <div class="detail-row">
+          <a class="button--outline" href="${escape(model.mapUrl(item))}" target="_blank" rel="noopener">지도</a>
+          <button type="button" class="button--outline" data-action="detail-phrases">${icon("translate")}회화</button>
+        </div>
+        <button type="button" class="button--outline" data-action="detail-done" data-id="${escape(item.id)}">${icon("check")}${done ? "완료 취소" : "완료 표시"}</button>
+        <a class="button--outline" href="${escape(taxiUrl(item))}" target="_blank" rel="noopener">택시 호출 · Uber</a>
+      </div>
+      <div class="detail-linkrow">
+        <button type="button" data-action="copy" data-copy="${escape(addr)}">주소 복사</button>
+        <span class="dot">·</span>
+        ${lang === "ja" ? `<button type="button" data-action="copy" data-copy="${escape(japaneseNameOf(item))}">일어명 복사</button>` : ""}
+      </div>
+      <div class="detail-foot">
+        <button type="button" data-action="detail-edit" data-id="${escape(item.id)}">편집</button>
+        <span class="dot">·</span>
+        <button type="button" data-action="detail-move" data-id="${escape(item.id)}">다른 날로 옮기기</button>
+        <span class="dot">·</span>
+        <button type="button" class="danger" data-action="detail-delete" data-id="${escape(item.id)}">삭제</button>
+      </div>
+    </div>`;
+  openSheet();
+}
+
+// ---- 티켓/예약 매칭 (TicketMatcher.kt) --------------------------------------
+
+const TICKET_STOPWORDS = new Set(["할인", "쿠폰", "본점", "예약", "수령", "진료", "온라인", "운수", "정보", "확인", "호텔", "공항", "면세점", "숙소", "저녁", "점심", "아침", "항공", "인터넷", "확정", "이자카야"]);
+const AIRPORT_KEYS = ["공항", "출국", "귀국", "입국", "김포", "하네다", "나리타", "인천", "비행기", "탑승", "면세"];
+const HOTEL_KEYS = ["프린스", "호텔", "체크인", "체크아웃", "숙소"];
+const CLINIC_KEYS = ["ub클리닉", "마운자로", "야마토 운수", "클리닉"];
+const SHOP_ALIASES = [["드럭", "츠루하"], ["약국", "츠루하"], ["돈키", "돈키호테"]];
+const FLIGHT_NO_RE = /[A-Za-z]{2}\s?\d{2,4}/g;
+
+function ticketTone(type) {
+  return { flight: "info", booking: "positive", internet: "warn", coupon: "alert" }[type] || "muted";
+}
+function ticketTokens(source) {
+  return String(source || "").toLowerCase()
+    .split(/[^0-9a-z가-힣]+/)
+    .filter(t => t.length >= 2 && !TICKET_STOPWORDS.has(t));
+}
+function ticketNameScore(source, text) {
+  const tokens = ticketTokens(source);
+  if (!tokens.length) return 0;
+  const hits = tokens.filter(t => text.includes(t)).length;
+  if (hits >= 2) return 4 + hits;
+  if (tokens.some(t => t.length >= 4 && text.includes(t))) return 3;
+  return 0;
+}
+function isTravelDocument(title) {
+  const t = String(title || "").toLowerCase();
+  return t.includes("visit japan") || t.includes("여행자보험") || t.includes("esim");
+}
+
+function ticketMatcherRelated(item, tickets, reservations) {
+  const headline = stripEmojiLocal(item.title).toLowerCase();
+  const text = stripEmojiLocal([item.title, item.memo].join(" ")).toLowerCase();
+  const shopText = text + " " + SHOP_ALIASES
+    .filter(([alias]) => text.includes(alias))
+    .map(([, brand]) => brand.toLowerCase())
+    .join(" ");
+  const airport = AIRPORT_KEYS.some(k => headline.includes(k));
+  const hotel = !airport && HOTEL_KEYS.some(k => headline.includes(k));
+  const clinic = CLINIC_KEYS.some(k => headline.includes(k));
+  const flightNos = new Set((headline.match(FLIGHT_NO_RE) || []).map(v => v.replace(/ /g, "").toLowerCase()));
+  FLIGHT_NO_RE.lastIndex = 0;
+  const best = new Map();
+  function put(link, score) {
+    if (score <= 0) return;
+    const prev = best.get(link.ownerId);
+    if (!prev || prev.score < score) best.set(link.ownerId, { score, link });
+  }
+  (tickets || []).forEach(ticket => {
+    let score = ticketNameScore(ticket.title, ticket.type === "coupon" ? shopText : text);
+    if (ticket.type === "flight" && airport) {
+      const m = /[A-Za-z]{2}\s?\d{2,4}/.exec(ticket.title);
+      const flightNo = m ? m[0].replace(/ /g, "").toLowerCase() : null;
+      const flightScore = flightNo == null ? 5 : (flightNos.size === 0 ? 5 : (flightNos.has(flightNo) ? 9 : 0));
+      score = Math.max(score, flightScore);
+    }
+    if (airport && isTravelDocument(ticket.title)) score = Math.max(score, 6);
+    if (airport && ticket.type === "coupon" && (ticket.title || "").includes("면세")) score = Math.max(score, 5);
+    if (hotel && (ticket.title || "").includes("호텔")) score = Math.max(score, 7);
+    if (clinic && ((ticket.title || "").includes("클리닉") || (ticket.title || "").includes("야마토"))) score = Math.max(score, 7);
+    put({
+      ownerId: ticket.id,
+      kind: (typeof TYPE_LABEL !== "undefined" && TYPE_LABEL[ticket.type]) || "기타",
+      tone: ticketTone(ticket.type),
+      title: ticket.title || "티켓",
+      detail: ticket.subtitle || "",
+      code: ticket.code || "",
+      url: ticket.url || "",
+    }, score);
+  });
+  (reservations || []).forEach(reservation => {
+    let score = ticketNameScore(reservation.title, text);
+    if (hotel && (reservation.title || "").includes("호텔")) score = Math.max(score, 6);
+    if (airport && (reservation.title || "").includes("항공")) score = Math.max(score, 6);
+    if (clinic && ((reservation.title || "").includes("클리닉") || (reservation.title || "").includes("야마토"))) score = Math.max(score, 6);
+    put({
+      ownerId: "res-" + reservation.title,
+      kind: "확정 예약",
+      tone: reservation.tone || "info",
+      title: reservation.title || "예약",
+      detail: (reservation.lines || [])[0] || "",
+      code: reservation.code || "",
+      url: "",
+    }, score);
+  });
+  return Array.from(best.values()).sort((a, b) => b.score - a.score).map(v => v.link).slice(0, 8);
+}
+
+function linkedTicketHtml(link) {
+  return `<div class="linked-ticket">
+    <div class="linked-ticket-head">
+      <span class="tag ${escape(link.tone)}">${escape(link.kind)}</span>
+      ${link.url ? `<a class="maplink" href="${escape(link.url)}" target="_blank" rel="noopener">열기</a>` : ""}
+    </div>
+    <p class="title">${escape(link.title)}</p>
+    ${link.detail ? `<p class="detail">${escape(stripEmojiLocal(link.detail))}</p>` : ""}
+    ${link.code ? `<button type="button" class="code" data-action="copy" data-copy="${escape(link.code)}"><span>${escape(link.code)}</span><span class="meta">복사</span></button>` : ""}
+  </div>`;
+}
+
+// ---- 살 것 매칭 (WishMatcher.kt) -------------------------------------------
+
+const WISH_KEYWORDS = [
+  { korean: "돈키호테", aliases: ["ドンキ", "ドン・キホーテ", "donki", "don quijote"], specific: true },
+  { korean: "빔즈", aliases: ["빔즈", "빔스", "beams", "ビームス"], specific: true },
+  { korean: "카메라", aliases: ["카메라", "カメラ", "map camera", "맵카메라", "camera"], specific: true },
+  { korean: "중고", aliases: ["중고", "古着", "빈티지", "vintage", "リサイクル", "used"], specific: true },
+  { korean: "마츠모토키요시", aliases: ["マツモトキヨシ", "matsumoto"], specific: true },
+  { korean: "드럭스토어", aliases: ["ドラッグ", "drug", "약국"], specific: true },
+  { korean: "편의점", aliases: ["コンビニ", "편의점", "セブン", "ローソン", "ファミリーマート", "lawson"], specific: true },
+  { korean: "백화점", aliases: ["百貨店", "백화점", "이세탄", "미츠코시"], specific: true },
+  { korean: "서점", aliases: ["書店", "서점", "tsutaya", "쓰타야"], specific: true },
+  { korean: "신주쿠", aliases: ["新宿", "shinjuku"], specific: false },
+  { korean: "시부야", aliases: ["渋谷", "shibuya"], specific: false },
+  { korean: "하라주쿠", aliases: ["原宿", "harajuku"], specific: false },
+  { korean: "이케부쿠로", aliases: ["池袋", "ikebukuro"], specific: false },
+  { korean: "긴자", aliases: ["銀座", "ginza"], specific: false },
+  { korean: "아키하바라", aliases: ["秋葉原", "akihabara"], specific: false },
+  { korean: "우에노", aliases: ["上野", "ueno"], specific: false },
+  { korean: "아오야마", aliases: ["青山", "aoyama"], specific: false },
+  { korean: "시모키타자와", aliases: ["下北沢", "shimokitazawa"], specific: false },
+];
+const SHOPPING_CATS = new Set(["CAMERA", "CLOTHES", "MISC", "PHOTO"]);
+const DISTRICT_KEYS = new Set(WISH_KEYWORDS.filter(k => !k.specific).map(k => wishNormalise(k.korean)));
+
+function wishNormalise(s) {
+  return String(s || "").toLowerCase().replace(/[·・\-_/]/g, "").replace(/\n/g, " ").replace(/\s+/g, " ").trim();
+}
+function wishTokens(s) {
+  return String(s || "").split(/[ ·・,\/]/).map(wishNormalise).filter(t => t.length >= 2);
+}
+function relatedWishes(item, wishes) {
+  if (item.cat === "MOVE") return [];
+  const haystack = wishNormalise([item.title, item.memo, item.route, item.mapQuery].join(" "));
+  if (!haystack) return [];
+  const result = wishes.filter(w => wishMatches(item, w, haystack));
+  return result.sort((a, b) => (a.purchased ? 1 : 0) - (b.purchased ? 1 : 0));
+}
+function wishMatches(item, w, haystack) {
+  const wishText = wishNormalise((w.shop || "") + " " + (w.name || ""));
+  const direct = wishTokens(w.shop).concat(wishTokens(w.name));
+  if (direct.some(t => t.length >= 2 && !DISTRICT_KEYS.has(t) && haystack.includes(t))) return true;
+  const matched = WISH_KEYWORDS.filter(k => wishText.includes(wishNormalise(k.korean)) && k.aliases.some(a => haystack.includes(wishNormalise(a))));
+  if (matched.some(k => k.specific)) return true;
+  const hasSpecific = WISH_KEYWORDS.some(k => k.specific && wishText.includes(wishNormalise(k.korean)));
+  if (hasSpecific) return false;
+  return matched.length > 0 && SHOPPING_CATS.has(item.cat);
+}
+
+function wishInlineHtml(w, trip) {
+  const bought = w.purchased;
+  const amount = bought && w.paidYen > 0 ? w.paidYen : w.yen;
+  return `<div class="wish-inline">
+    <button type="button" class="stop-check" data-action="detail-buy" data-id="${escape(w.id)}" aria-pressed="${bought}" aria-label="구매"><span aria-hidden="true">${bought ? "✓" : ""}</span></button>
+    <div class="name">
+      <div style="${bought ? "text-decoration:line-through;color:var(--on-surface-variant)" : ""}">${escape(w.name || "이름 없음")}</div>
+      <div class="meta">${bought && w.paidYen > 0 ? "실제 " : "예상 "}${escape(moneySign(amount, trip))}${w.shop ? " · " + escape(w.shop) : ""}</div>
+    </div>
+    <span class="price" style="${bought ? "color:var(--on-surface-variant)" : ""}">${escape(moneySign(amount, trip))}</span>
+  </div>`;
+}
+
+// ---- 스팟 시트 (SpotsScreen.kt) --------------------------------------------
+
+function openSpots() {
+  spotsQuery = "";
+  spotsFilterIndex = 0;
+  spotsNearby = false;
+  renderSpotsSheet();
+  openSheet();
+}
+function renderSpotsSheet() {
+  const trip = activeTrip();
+  const spots = trip.spots || [];
+  $("#sheet-body").innerHTML = `
+    ${sheetHeadHtml("SPOTS", `가 볼 곳 ${spots.length}`, "")}
+    <div class="sheet-pad">
+      <input class="spots-search" type="search" placeholder="스팟 · 주소 · 메모 검색" value="${escape(spotsQuery)}" data-spots-query>
+    </div>
+    <div id="spots-results">${spotsResultsHtml(trip)}</div>`;
+  openSheet();
+}
+function spotPoint(s) {
+  return (s.lat != null && s.lon != null) ? { lat: s.lat, lon: s.lon } : null;
+}
+function spotsAnchor(trip) {
+  const items = itemsOf(trip);
+  const next = model.nextStop(trip, items, Array.from(effectiveDone(trip)));
+  const candidates = [next, ...items];
+  for (const it of candidates) {
+    if (it && it.lat != null && it.lon != null) return { lat: it.lat, lon: it.lon };
+  }
+  return null;
+}
+function spotsResultsHtml(trip) {
+  const spots = trip.spots || [];
+  const filters = (trip.filters && trip.filters.length) ? trip.filters : [{ label: "전체", cats: [] }];
+  const filter = filters[Math.min(spotsFilterIndex, filters.length - 1)] || filters[0];
+  const anchor = spotsAnchor(trip);
+  const distances = {};
+  if (anchor) spots.forEach(s => { const p = spotPoint(s); if (p) distances[s.name] = Math.round(haversineMeters(anchor, p)); });
+  const needle = spotsQuery.trim().toLowerCase();
+  const results = spots.filter(s => {
+    const matchFilter = !filter.cats || !filter.cats.length || filter.cats.includes(s.cat);
+    const matchQuery = !needle || [s.name, s.place, s.route, s.memo, s.whenText].some(v => String(v || "").toLowerCase().includes(needle));
+    return matchFilter && matchQuery;
+  });
+  if (spotsNearby && anchor) {
+    results.sort((a, b) => ((distances[a.name] ?? Infinity) - (distances[b.name] ?? Infinity)) || String(a.name).localeCompare(String(b.name)));
+  }
+  const countText = spotsNearby && anchor
+    ? `지금 일정에서 가까운 순 · ${results.length}곳`
+    : `${spots.length}곳 중 ${results.length}곳`;
+  return `<div class="spots-filter-row">
+    ${anchor ? `<button type="button" class="filter-pill ${spotsNearby ? "on" : ""}" data-action="spots-nearby" aria-pressed="${spotsNearby}">가까운 순</button>` : ""}
+    ${filters.map((f, i) => `<button type="button" class="filter-pill ${i === spotsFilterIndex ? "on" : ""}" data-action="spots-filter" data-index="${i}" aria-pressed="${i === spotsFilterIndex}">${escape(f.label)}</button>`).join("")}
+  </div>
+  <div class="spots-count">${escape(countText)}</div>
+  ${results.length ? `<div class="spots-list">${results.map(s => spotCardHtml(trip, s, spotsNearby && anchor ? distances[s.name] : null)).join("")}</div>` : `<p class="empty" style="padding:0 22px">해당하는 스팟이 없습니다.</p>`}`;
+}
+function spotCardHtml(trip, s, distance) {
+  const kicker = [catLabel(trip, s.cat), s.whenText].filter(Boolean).join("  ·  ");
+  return `<div class="spot-card">
+    ${kicker ? `<span class="eyebrow">${escape(kicker)}</span>` : ""}
+    <p class="spot-name">${escape(s.name)}</p>
+    ${s.route ? `<p class="spot-route">${escape(s.route)}</p>` : ""}
+    ${s.memo ? `<p class="spot-memo">${escape(s.memo)}</p>` : ""}
+    <div class="spot-foot">
+      <button type="button" class="spot-add" data-action="spot-add" data-name="${escape(s.name)}">${icon("add")}일정에 추가</button>
+      <span class="spot-grow"></span>
+      ${distance != null ? `<span class="spot-dist">약 ${distance >= 1000 ? (distance / 1000).toFixed(1) + "km" : distance + "m"}</span>` : ""}
+      ${s.cost != null ? `<span class="spot-cost">${escape(money(s.cost, trip))}</span>` : ""}
+      ${s.place ? `<a class="spot-maplink" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(s.place)}" target="_blank" rel="noopener">지도</a>` : ""}
+    </div>
+  </div>`;
+}
+function updateSpotsList() {
+  const trip = activeTrip();
+  const target = $("#spots-results");
+  if (target && trip) target.innerHTML = spotsResultsHtml(trip);
+}
+function openSpotDayPicker(name) {
+  const trip = activeTrip();
+  showDialog("어느 날에 넣을까요?", `<div class="manage-actions">
+    <p class="meta">${escape(name)}</p>
+    ${trip.days.map(d => `<button type="button" class="button button--outline" data-action="spot-add-day" data-name="${escape(name)}" data-day="${d.index}">${String(d.index).padStart(2, "0")} · ${escape([d.date, d.weekday].filter(Boolean).join(" "))}${d.headline ? ` · ${escape(d.headline)}` : ""}</button>`).join("")}
+  </div>`);
+}
+function addSpotToDay(spotName, nd) {
+  const trip = activeTrip();
+  const spot = (trip.spots || []).find(s => s.name === spotName);
+  if (!spot) return;
+  const cat = spot.cat || "MISC";
+  const item = {
+    id: "spot_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 6),
+    day: nd,
+    time: suggestedTime(nd),
+    cat,
+    title: spot.name,
+    route: spot.route || "",
+    cost: spot.cost != null ? spot.cost : null,
+    status: "", statusTone: "none",
+    memo: spot.memo || "",
+    mapQuery: spot.place || "",
+    durationMinutes: model.defaultDuration(cat),
+    isFixedTime: false,
+    lat: spot.lat ?? null, lon: spot.lon ?? null,
+    together: false, togetherMates: [],
+  };
+  setItems(trip, model.addItem(itemsOf(trip), item));
+  closeDialog();
+  closeSheet();
+  toast(`${nd}일차 맨 뒤에 추가했습니다`);
+  render();
+}
+
+// ---- 출국 준비 · 동선 지도 · 시간 재정리 -----------------------------------
+
+function openOfflinePrep() {
+  const trip = activeTrip();
+  const t = ticketsOf(trip).length;
+  const r = (trip.reservations || []).length;
+  $("#sheet-body").innerHTML = `
+    ${sheetHeadHtml("OFFLINE", "출국 준비", "첫 방문 후에는 오프라인에서도 동작합니다")}
+    <div class="sheet-pad">
+      <p>웹 앱은 한 번 열면 이후 오프라인에서도 동작합니다.</p>
+      <p class="meta detail-block">이 기기에 저장된 티켓 ${t}건 · 예약 ${r}건. 일정·쇼핑·체크리스트도 함께 저장됩니다.</p>
+    </div>`;
+  openSheet();
+}
+
+function openDayRoute(dayIndex) {
+  const trip = activeTrip();
+  const { stops, segments } = model.daySegments(itemsOf(trip), dayIndex);
+  if (!segments.length) { toast("지도에 표시할 장소가 2곳 이상 필요합니다"); return; }
+  if (segments.length === 1) { openExternal(segments[0].url); return; }
+  showDialog("그날 동선 지도", `<div class="manage-actions">
+    <p class="meta">${stops.length}곳을 이어 엽니다 (새 창).</p>
+    ${segments.map(s => `<button type="button" class="button button--outline" data-action="route-open" data-url="${escape(s.url)}">${s.from}–${s.to}번 경로 열기</button>`).join("")}
+  </div>`);
+}
+
+function openMatesLocate() {
+  $("#sheet-body").innerHTML = `
+    ${sheetHeadHtml("LOCATE", "일행 위치 확인", "")}
+    <div class="sheet-pad">
+      <p class="meta detail-block">구글 지도의 위치 공유로 일행 위치를 봅니다.</p>
+      <a class="button" href="https://www.google.com/maps" target="_blank" rel="noopener">${icon("map")}구글 지도 열기</a>
+    </div>
+    <div class="locate-guide">
+      <ol class="locate-steps">
+        <li><span>구글 지도 오른쪽 위 <b>내 프로필 사진</b> → <b>위치 공유</b></span></li>
+        <li><span>처음 한 번: <b>새로 공유</b> → 일행 선택 → 기간 <b>여행 끝날 때까지</b></span></li>
+        <li><span>다음부터는 위치 공유 화면에서 일행 위치가 바로 보입니다.</span></li>
+      </ol>
+    </div>`;
+  openSheet();
+}
+
+function recalcChanges(trip) {
+  const items = itemsOf(trip);
+  const next = model.recalculate(items, day);
+  const before = new Map(items.map(item => [item.id, item.time]));
+  return next
+    .filter(item => item.day === day)
+    .filter(item => (before.get(item.id) ?? "") !== item.time)
+    .map(item => ({ id: item.id, from: before.get(item.id) || "", to: item.time, title: item.title || "제목 없음" }));
+}
+
+function openRecalcPreview() {
+  const trip = activeTrip();
+  if (!trip) return;
+  const changes = recalcChanges(trip);
+  const list = changes.length
+    ? `<ul class="recalc-list">${changes.map(c => `<li>
+        <span class="recalc-from">${escape(c.from || "미정")}</span>
+        <span class="recalc-arrow" aria-hidden="true">→</span>
+        <span class="recalc-to">${escape(c.to)}</span>
+        <span class="recalc-title">${escape(c.title)}</span></li>`).join("")}</ul>`
+    : `<p class="meta">바뀌는 일정이 없어요</p>`;
+  $("#sheet-body").innerHTML = `
+    ${sheetHeadHtml("SCHEDULE", "시간 정리 미리보기", day + "일차 · 앞 일정 시간에 맞춰 다시 계산합니다")}
+    <div class="sheet-pad">${list}</div>
+    <div class="ai-bottom">
+      <div class="ai-bottom-row">
+        <button type="button" class="text-button" data-action="recalc-cancel">취소</button>
+        <button type="button" class="button--primary" data-action="recalc-apply">적용</button>
+      </div>
+    </div>`;
+  openSheet();
+}
+
+function applyRecalcPreview() {
+  const trip = activeTrip();
+  if (!trip) return;
+  const previous = itemsOf(trip).filter(item => item.day === day).map(item => ({ id: item.id, time: item.time }));
+  setItems(trip, model.recalculate(itemsOf(trip), day));
+  closeSheet();
+  render();
+  showUndoSnackbar("시간을 정리했어요", "되돌리기", () => {
+    const current = activeTrip();
+    if (!current) return;
+    const before = new Map(previous.map(p => [p.id, p.time]));
+    setItems(current, itemsOf(current).map(item => before.has(item.id) ? { ...item, time: before.get(item.id) } : item));
+    render();
+    toast("시간을 되돌렸어요");
+  });
+}
+
+// ---- 원본 복구 · 다른 날로 옮기기 ------------------------------------------
+
+function confirmRestoreDay(dayIndex) {
+  showDialog("원본 일정 복구", `<div class="manage-actions">
+    <p class="meta">${dayIndex}일차 일정을 처음 받은 원본으로 되돌립니다. 이 날의 편집 내용은 사라집니다.</p>
+    <button type="button" class="button" data-action="restore-day-confirm" data-day="${dayIndex}">복구</button>
+    <button type="button" class="text-button" data-action="dialog-close">취소</button>
+  </div>`);
+}
+function restoreDay(dayIndex) {
+  const trip = activeTrip();
+  const current = itemsOf(trip);
+  const originalDay = (trip.items || []).filter(i => i.day === dayIndex);
+  const without = current.filter(i => i.day !== dayIndex);
+  const firstIndex = current.findIndex(i => i.day === dayIndex);
+  let insertAt = without.length;
+  if (firstIndex >= 0) insertAt = current.slice(0, firstIndex).filter(i => i.day !== dayIndex).length;
+  const merged = without.slice();
+  merged.splice(insertAt, 0, ...originalDay);
+  setItems(trip, merged);
+  closeDialog();
+  render();
+  toast(`${dayIndex}일차를 원본으로 되돌렸습니다`);
+}
+
+function openMoveDay(item) {
+  const trip = activeTrip();
+  showDialog("다른 날로 옮기기", `<div class="manage-actions">
+    <p class="meta">${escape(item.title)}</p>
+    ${trip.days.map(d => `<button type="button" class="button button--outline" data-action="move-day-confirm" data-id="${escape(item.id)}" data-day="${d.index}">${d.index}일차 · ${escape([d.date, d.weekday].filter(Boolean).join(" "))}</button>`).join("")}
+  </div>`);
+}
+function moveItemToDay(id, nd) {
+  const trip = activeTrip();
+  setItems(trip, model.moveToDay(itemsOf(trip), id, nd));
+  closeDialog();
+  toast(`${nd}일차로 옮겼습니다`);
+  render();
+}
+
+// '이 장소에서 살 것 추가' — 가게 이름을 미리 채운 새 위시 편집기.
+function openPrefillWishEditor(shop) {
+  const trip = activeTrip();
+  showDialog("사고 싶은 것 추가", `<form class="editor" data-form="wish" data-id="">
+    <label>품목<input name="name" maxlength="80" required></label>
+    <label>예상 금액 (${escape(trip.currencyUnit || trip.currency || "")})<input name="yen" type="number" min="0" max="10000000" value=""></label>
+    <label>가게<input name="shop" maxlength="80" value="${escape(shop)}"></label>
+    <button class="button">추가</button></form>`);
+}
+
+// ---- 함께 / 완료 -----------------------------------------------------------
+
+function setTogether(id, on) {
+  const trip = activeTrip();
+  const items = itemsOf(trip);
+  const it = items.find(i => i.id === id);
+  if (!it) return;
+  const updated = { ...it, together: on, togetherMates: on ? (it.togetherMates || []) : [] };
+  setItems(trip, model.updateItem(items, updated));
+  render();
+  renderItemDetail();
+}
+function toggleTogetherMate(id, mate) {
+  const trip = activeTrip();
+  const items = itemsOf(trip);
+  const it = items.find(i => i.id === id);
+  if (!it) return;
+  const all = !it.togetherMates || it.togetherMates.length === 0;
+  const current = all ? new Set(state.mates || []) : new Set(it.togetherMates);
+  const next = new Set(current);
+  if (next.has(mate)) next.delete(mate); else next.add(mate);
+  let updated;
+  if (next.size === 0) {
+    updated = { ...it, together: false, togetherMates: [] };
+  } else {
+    const allMates = new Set(state.mates || []);
+    updated = { ...it, together: true, togetherMates: next.size === allMates.size ? [] : Array.from(next) };
+  }
+  setItems(trip, model.updateItem(items, updated));
+  render();
+  renderItemDetail();
+}
+function toggleItemDoneState(id) {
+  const trip = activeTrip();
+  if (!trip) return;
+  const items = itemsOf(trip);
+  const item = items.find(i => i.id === id);
+  if (!item) return;
+  const set = doneSet(trip);
+  if (item.status === "완료") {
+    // 상태 자체가 완료 표시였으니, 체크를 풀면 상태도 지운다.
+    set.delete(id);
+    setItems(trip, model.updateItem(items, { ...item, status: "", statusTone: "none" }));
+  } else {
+    if (set.has(id)) set.delete(id); else set.add(id);
+  }
+  state.done[trip.id] = Array.from(set);
+  save();
+}
+
+function detailToggleDone(id) {
+  toggleItemDoneState(id);
+  render();
+  renderItemDetail();
+}
+
+// ---- 공용 시트 헤더 --------------------------------------------------------
+
+function sheetHeadHtml(kicker, title, sub) {
+  return `<div class="sheet-head">
+    <span class="kicker accent" style="letter-spacing:2px">${escape(kicker)}</span>
+    <div class="sheet-title-row">
+      <h2 id="sheet-title">${escape(title)}</h2>
+      <button type="button" class="sheet-close" data-action="sheet-close" aria-label="닫기">${icon("close")}</button>
+    </div>
+    ${sub ? `<p class="sheet-sub">${escape(sub)}</p>` : ""}
+  </div>`;
+}
+
+// ---- 편집기 (기존) ---------------------------------------------------------
+
+function suggestedTime(dayIndex) {
+  const trip = activeTrip();
+  const dayItems = itemsOf(trip).filter(i => i.day === dayIndex);
+  const last = dayItems[dayItems.length - 1];
+  if (!last) return "09:00";
+  const start = model.parseTime(last.time);
+  if (start == null) return "09:00";
+  return model.formatTime(start + (last.durationMinutes || model.defaultDuration(last.cat)) + model.bufferAfter(last.cat));
+}
+
+function openItemEditor(item) {
+  const trip = activeTrip();
+  const isNew = !item;
+  const value = item || {
+    day, time: suggestedTime(day), cat: categoriesOf(trip)[0]?.key || "MISC", title: "", route: "",
+    memo: "", mapQuery: "", cost: null, durationMinutes: 30, isFixedTime: false, together: false,
+  };
+  showDialog(isNew ? "일정 추가" : "일정 수정", `<form class="editor" data-form="item" data-id="${escape(item?.id || "")}">
+    <label>제목<input name="title" maxlength="150" value="${escape(value.title)}" required></label>
+    <div class="editor-columns">
+      <label>시간<input name="time" type="time" value="${escape(value.time || "")}"></label>
+      <label>일차<select name="day">${(trip.days.length ? trip.days : [{ index: 1 }]).map(d => `<option value="${d.index}" ${d.index === value.day ? "selected" : ""}>${d.index}일차</option>`).join("")}</select></label>
+    </div>
+    <label>카테고리<select name="cat">${categoriesOf(trip).map(c => `<option value="${escape(c.key)}" ${c.key === value.cat ? "selected" : ""}>${escape(c.label)}</option>`).join("")}</select></label>
+    <label>이동 경로<input name="route" maxlength="300" value="${escape(value.route)}"></label>
+    <label>지도 검색어<input name="mapQuery" maxlength="300" value="${escape(value.mapQuery)}" placeholder="구글 지도 검색어·주소"></label>
+    <label>메모<textarea name="memo" rows="3" maxlength="1000">${escape(value.memo)}</textarea></label>
+    <div class="editor-columns">
+      <label>비용<input name="cost" type="number" min="0" max="100000000" value="${value.cost != null ? value.cost : ""}"></label>
+      <label>소요(분)<input name="duration" type="number" min="1" max="1440" value="${value.durationMinutes || model.defaultDuration(value.cat)}"></label>
+    </div>
+    <label class="inline"><input type="checkbox" name="fixed" ${value.isFixedTime ? "checked" : ""}> 고정 시간</label>
+    <label class="inline"><input type="checkbox" name="together" ${value.together ? "checked" : ""}> 메이트와 함께하는 일정</label>
+    <button class="button">${isNew ? "추가" : "저장"}</button>
+    ${!isNew ? `<button type="button" class="remove" data-action="item-delete" data-id="${escape(item.id)}">일정 삭제</button>` : ""}</form>`);
+}
+
+function deleteItem(id) {
+  const trip = activeTrip();
+  if (!window.confirm("이 일정을 삭제할까요?")) return;
+  setItems(trip, model.removeItem(itemsOf(trip), id));
+  closeDialog();
+  render();
+}
+function moveItem(id, dir) {
+  const trip = activeTrip();
+  const items = itemsOf(trip);
+  const dayItems = items.filter(i => i.day === day);
+  const from = dayItems.findIndex(i => i.id === id);
+  const to = from + dir;
+  if (from < 0 || to < 0 || to >= dayItems.length) return;
+  setItems(trip, model.reorder(items, day, from, to));
+  render();
+}
+function toggleDone(id) {
+  toggleItemDoneState(id);
+  closeDialog();
+  render();
+}
+
+// ---- 이벤트 (새 동작) ------------------------------------------------------
+
+document.addEventListener("click", event => {
+  const btn = event.target.closest("[data-action]");
+  if (!btn) return;
+  const action = btn.dataset.action;
+  const trip = activeTrip();
+  switch (action) {
+    case "status-toggle": statusOpen = !statusOpen; render(); break;
+    case "spots-open": openSpots(); break;
+    case "day-route": openDayRoute(day); break;
+    case "mates-locate": openMatesLocate(); break;
+    case "offline-prep": openOfflinePrep(); break;
+    case "recalc-day": openRecalcPreview(); break;
+    case "recalc-apply": applyRecalcPreview(); break;
+    case "recalc-cancel": closeSheet(); break;
+    case "restore-day": confirmRestoreDay(day); break;
+    case "restore-day-confirm": restoreDay(Number(btn.dataset.day)); break;
+    case "spots-filter": spotsFilterIndex = Number(btn.dataset.index); updateSpotsList(); break;
+    case "spots-nearby": spotsNearby = !spotsNearby; updateSpotsList(); break;
+    case "spot-add": openSpotDayPicker(btn.dataset.name); break;
+    case "spot-add-day": addSpotToDay(btn.dataset.name, Number(btn.dataset.day)); break;
+    case "detail-edit": {
+      closeSheet();
+      const it = trip ? itemsOf(trip).find(i => i.id === btn.dataset.id) : null;
+      if (it) openItemEditor(it);
+      break;
+    }
+    case "detail-delete": { closeSheet(); deleteItem(btn.dataset.id); break; }
+    case "detail-done": detailToggleDone(btn.dataset.id); break;
+    case "detail-move": {
+      const it = trip ? itemsOf(trip).find(i => i.id === btn.dataset.id) : null;
+      closeSheet();
+      if (it) openMoveDay(it);
+      break;
+    }
+    case "move-day-confirm": moveItemToDay(btn.dataset.id, Number(btn.dataset.day)); break;
+    case "together-toggle": setTogether(btn.dataset.id, btn.dataset.on === "true"); break;
+    case "together-mate": toggleTogetherMate(btn.dataset.id, btn.dataset.mate); break;
+    case "detail-phrases": {
+      const focusId = detailId;
+      detailId = null;
+      openPhrases(focusId);
+      break;
+    }
+    case "detail-add-wish": {
+      const it = trip ? itemsOf(trip).find(i => i.id === btn.dataset.id) : null;
+      detailId = null;
+      closeSheet();
+      if (it) openPrefillWishEditor(placeLabelOf(it));
+      break;
+    }
+    case "detail-buy": {
+      const w = trip ? wishOf(trip).find(x => x.id === btn.dataset.id) : null;
+      closeSheet();
+      if (w) openPurchase(w);
+      break;
+    }
+    case "summary-card": toast("웹 버전에서는 요약 카드를 아직 만들지 못합니다."); break;
+  }
+});
+
+document.addEventListener("input", event => {
+  const control = event.target;
+  if (control.matches("[data-spots-query]")) {
+    spotsQuery = control.value;
+    updateSpotsList();
+  }
+});
+
+document.querySelector("#sheet").addEventListener("close", () => { detailId = null; });
