@@ -131,8 +131,8 @@ const AI_PROMPT_TEXT = [
 // 보내기 전에 보여 줄 한 줄 — 앱이 없거나 로그인이 안 됐을 때 무엇이 보이는지.
 function aiLoginHint(key) {
   switch (key) {
-    case "CHATGPT": return "ChatGPT는 로그인 없이도 바로 쓸 수 있어요. 앱이 없으면 브라우저로 열립니다.";
-    case "CLAUDE": return "Claude는 먼저 로그인해야 해요. 로그인 화면이 나오면 로그인한 뒤 대화창에 붙여넣으세요. 앱이 없으면 브라우저로 열립니다.";
+    case "CHATGPT": return "ChatGPT는 로그인 없이도 바로 쓸 수 있어요. 요청 문구가 자동으로 들어가요. 안 들어가 있으면 붙여넣으세요.";
+    case "CLAUDE": return "Claude는 먼저 로그인해야 해요. 요청 문구가 입력창에 들어가 있으면 보내기만 누르세요. 비어 있으면 붙여넣으세요.";
     case "GEMINI": return "Gemini는 구글 계정 로그인이 필요해요. 로그인한 뒤 대화창에 붙여넣으세요. 앱이 없으면 브라우저로 열립니다.";
     default: return "복사만 해요. 쓰시는 AI 채팅을 직접 열고 붙여넣으세요.";
   }
@@ -143,6 +143,15 @@ const AI_TARGETS = [
   { key: "GEMINI", label: "Gemini", url: "https://gemini.google.com/" },
   { key: "COPY_ONLY", label: "복사만", url: null },
 ];
+// 문구를 미리 채워 여는 주소 — ChatGPT(?q=)는 바로 보내고, Claude(/new?q=)는 입력창에 채운다.
+// Gemini 는 지원하지 않아 그냥 연다(문구는 이미 클립보드에 있다). 너무 길면 미리 채우기를 포기한다.
+function aiChatUrl(target, prompt) {
+  if (!target?.url) return null;
+  const base = target.key === "CHATGPT" ? "https://chatgpt.com/?q=" : target.key === "CLAUDE" ? "https://claude.ai/new?q=" : null;
+  if (!base || !prompt) return target.url;
+  const url = base + encodeURIComponent(prompt);
+  return url.length <= 30000 ? url : target.url;
+}
 
 function $(selector, root = document) { return root.querySelector(selector); }
 
@@ -458,7 +467,8 @@ function closeDialog() {
 function openHelp() {
   showDialog("도움말", `<div class="help">
     <input type="search" class="help-search" placeholder="도움말 검색" value="${escape(helpQuery)}" data-help-query>
-    <div class="help-list">${helpTopicsHtml(globalThis.XO_HELP || [])}</div></div>`);
+    <div class="help-list">${helpTopicsHtml(globalThis.XO_HELP || [])}</div>
+    <p class="help-feedback"><a class="small-action" href="https://docs.google.com/forms/d/e/1FAIpQLScRO-FbRRqQ7SbLTb9bNx7x2O80rkqv8z0SvOSzTXsPL9ydWQ/viewform" target="_blank" rel="noopener">문의·의견 보내기</a> <small class="meta">불편한 점·버그·바라는 기능을 알려 주세요.</small></p></div>`);
 }
 function helpSearchText(t) {
   return [t.title, t.short, ...(t.steps || []), ...((t.notes || []).flatMap(n => [n.label, n.text]))].join(" ").replace(/\*\*/g, "").toLowerCase();
@@ -1501,7 +1511,7 @@ function sendToAi(text, what) {
   if (!copyToClipboard(text)) { toast("복사하지 못했어요"); return; }
   const target = currentAiTarget();
   if (target.url) {
-    openExternal(target.url);
+    openExternal(aiChatUrl(target, text));
     toast(`${what} 복사했어요 · ${target.label}에 붙여넣으세요`);
   } else {
     toast(`${what} 복사했어요 · 쓰는 AI 채팅에 붙여넣으세요`);

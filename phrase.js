@@ -198,7 +198,8 @@ function renderPhraseSheet(trip, pack) {
   let focus = [];
   if (phraseFocusId) {
     focus = P.situationsFor(items.find(i => i.id === phraseFocusId))
-      .filter(s => order.includes(s));
+      .filter(s => order.includes(s))
+      .filter(s => (pack.groups[s] || []).length);
   }
   const focusedCards = P.focused(pack.code, focus, name);
   const restGroups = order.filter(s =>
@@ -246,7 +247,7 @@ function renderPhraseSheet(trip, pack) {
     order.forEach(s => {
       if (!(pack.groups[s] || []).length) return;
       parts.push(phraseSection(P.labelOf(pack, s), ""));
-      pack.groups[s].forEach(c => parts.push(phraseRowHtml(c, pack.code)));
+      P.cards(pack, s, name).forEach(c => parts.push(phraseRowHtml(c, pack.code)));
     });
   } else if (restGroups.length) {
     parts.push(phraseSection("다른 상황 문장", restCount + "개"));
@@ -258,7 +259,7 @@ function renderPhraseSheet(trip, pack) {
     if (phraseAllOpen) {
       restGroups.forEach(s => {
         parts.push(phraseSection(P.labelOf(pack, s), ""));
-        pack.groups[s].forEach(c => parts.push(phraseRowHtml(c, pack.code)));
+        P.cards(pack, s, name).forEach(c => parts.push(phraseRowHtml(c, pack.code)));
       });
     }
   }
