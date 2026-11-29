@@ -326,8 +326,8 @@ const aiWizard = (() => {
     goTo(index, index !== 0);
   }
 
-  function externalLink(target, prompt) {
-    return target.url ? `<a class="ai-outline" href="${escape(aiChatUrl(target, prompt))}" target="_blank" rel="noopener">${icon("open_in_new")}${target.label} 열기</a>` : "";
+  function externalLink(target) {
+    return target.url ? `<a class="ai-outline" href="${target.url}" target="_blank" rel="noopener">${icon("open_in_new")}${target.label} 열기</a>` : "";
   }
 
   function showWaiting(message = "") {
@@ -505,7 +505,7 @@ const aiWizard = (() => {
         <li>마음에 안 들면 그 AI와 계속 대화하며 고치세요. 예: “2일차는 쇼핑을 줄여 줘”, “아이와 가니까 더 여유롭게”.</li>
         <li>다 정해졌으면 AI에게 “${FINAL_ASK}”라고 보내세요. ${button("copy-final", "이 문구 복사", "ai-text", "content_copy")}</li>
         <li>그 마지막 답을 전체 복사해서 XO Trip으로 돌아오면 일정을 찾아 미리 보여 드려요.</li></ol>`,
-        target.url ? externalLink(target, request.text) : button("sheet-close", "확인", "ai-primary"));
+        target.url ? externalLink(target) : button("sheet-close", "확인", "ai-primary"));
       return;
     }
     let tab;
@@ -513,7 +513,7 @@ const aiWizard = (() => {
       try { tab = window.open("about:blank", "_blank"); } catch {}
       if (tab) {
         tab.opener = null;
-        tab.location.replace(aiChatUrl(target, request.text));
+        tab.location.replace(target.url);
       } else setPending({ ...request, showLink: true });
     }
     showWaiting(message);
@@ -541,13 +541,7 @@ const aiWizard = (() => {
     const start = text.indexOf("{");
     const end = text.lastIndexOf("}");
     if (start >= 0 && end > start) text = text.slice(start, end + 1);
-    text = text.replace(/[“”]/g, '"');
-    // ChatGPT 의 '복사' 버튼은 마크다운으로 복사해 \[ \] \_ 처럼 \ 를 붙인다. JSON 이 안 읽히면 그것만 걷어 낸다.
-    try { JSON.parse(text); } catch {
-      const plain = text.replace(/\\([\[\]_*#`~>+\-.!(){}|])/g, "$1");
-      try { JSON.parse(plain); return plain; } catch {}
-    }
-    return text;
+    return text.replace(/[“”]/g, '"');
   }
 
   function fingerprint(raw) {
@@ -653,7 +647,7 @@ const aiWizard = (() => {
         <div id="ai-paste-error" class="ai-error" role="alert"></div>
         <div class="ai-correction" hidden><p>${correction}</p>
           ${button("correction", "다시 요청 문구 복사", "ai-outline", "content_copy")}
-          ${externalLink(AI_TARGETS.find(t => t.key === pending?.target) || currentAiTarget(), pending?.text)}<p role="status"></p></div>
+          ${externalLink(AI_TARGETS.find(t => t.key === pending?.target) || currentAiTarget())}<p role="status"></p></div>
       </form>`, `<button type="submit" class="ai-primary" form="ai-paste-form">미리보기</button>${button("sheet-close", "닫기")}`,
     mode === "received" ? received : undefined);
     if (problem) showPasteError();
