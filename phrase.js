@@ -113,10 +113,19 @@ function openBigCard(card) {
     ${card.korean ? `<p class="big-kr">${escape(card.korean)}</p>` : ""}
     ${"speechSynthesis" in window ? `<button type="button" class="bigcard-speak" data-action="speak">${icon("volume_up")}소리로 읽기</button>` : ""}
     <span class="bigcard-hint">화면을 눌러 닫기</span>`;
-  $("#bigcard").hidden = false;
+  const el = $("#bigcard");
+  el.hidden = false;
+  // 회화 시트가 모달(top layer)이라 그 위에 보이려면 이 카드도 모달로 연다.
+  if (typeof el.showModal === "function" && !el.open) el.showModal();
+  if (!el.dataset.closeHooked) {
+    el.dataset.closeHooked = "1";
+    el.addEventListener("close", () => { if (!el.hidden) closeBigCard(); });
+  }
 }
 function closeBigCard() {
-  $("#bigcard").hidden = true;
+  const el = $("#bigcard");
+  el.hidden = true;
+  if (el.open && typeof el.close === "function") el.close();
   if ("speechSynthesis" in window) speechSynthesis.cancel();
   currentCard = null;
 }

@@ -217,25 +217,24 @@ function spendDashboard(trip, duty) {
   const fx = fxStatus(trip);
   const usedUsd = usdKrw > 0 ? totalKrw / usdKrw : 0;
   const overLimit = usedUsd > 800;
-  const limitKrw = 800 * usdKrw;
   const progress = Math.max(0, Math.min(1, usedUsd / 800));
   const remainingUsd = Math.max(0, 800 - usedUsd);
   const unit = trip.currencyUnit || trip.currency || "엔";
   const sub = [totalKrw > 0 ? "≈ " + wonLabel(totalKrw) : "", "실지출 " + moneySign(Math.max(0, totalLocal - refundLocal), trip)].filter(Boolean).join("  ·  ");
   const limitNote = overLimit
-    ? "한도 초과 · $" + Math.round(usedUsd - 800) + (limitKrw > 0 ? " · " + wonLabel(limitKrw) + " 기준" : "")
-    : "남은 한도 $" + Math.round(remainingUsd) + (limitKrw > 0 ? " · " + wonLabel(limitKrw) + " 기준" : "");
+    ? "면세 한도 초과 $" + Math.round(usedUsd - 800) + (usdKrw > 0 ? " (약 " + wonLabel((usedUsd - 800) * usdKrw) + ")" : "")
+    : "남은 면세 한도 $" + Math.round(remainingUsd) + (usdKrw > 0 ? " (약 " + wonLabel(remainingUsd * usdKrw) + ")" : "");
   const countNote = "면세 " + taxFreeCount + "건 · 환급 " + refundedCount + "건" + (krwCount > 0 ? " · 원화 " + krwCount + "건 제외" : "");
   const localRateText = (Number(yenKrw) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return `<section class="spend-card">
     <div class="spend-top">
-      <span class="kicker accent">TOTAL SPEND</span>
+      <span class="kicker accent">총 지출</span>
       <span class="num-caption">${todayLabel()} 기준</span>
     </div>
     <p class="spend-total">${escape(moneySign(totalLocal, trip))}</p>
     <p class="spend-sub">${escape(sub)}</p>
     <div class="spend-limit-row">
-      <span class="spend-limit-label">면세 한도</span>
+      <span class="spend-limit-label">한국 입국 때 면세 한도</span>
       <span class="num-caption ${overLimit ? "over" : ""}">$${Math.round(usedUsd)} / $800</span>
     </div>
     <div class="spend-track"><span class="spend-fill ${overLimit ? "over" : ""}" style="width:${(progress * 100).toFixed(1)}%"></span></div>
@@ -293,7 +292,7 @@ function storeGroupHeader(trip, store, items) {
   return `<div class="store-head">
     <span class="store-dot" aria-hidden="true"></span>
     <span class="store-name">${escape(store)}</span>
-    <span class="store-count">${items.length} · ${left > 0 ? left + "개 남음" : "완료"}</span>
+    <span class="store-count">${items.length}개 중 ${left > 0 ? left + "개 남음" : "모두 구매"}</span>
     <span class="store-total num-strong">${escape(moneySign(expected, trip))}</span>
   </div>`;
 }
@@ -301,6 +300,10 @@ function storeGroupHeader(trip, store, items) {
 function wishRow(trip, w) {
   const cat = shopCategoryOf(w.name, w.shop);
   const amount = w.purchased && w.paidYen > 0 ? w.paidYen : w.yen;
+  const code = tripCurrencyCode(trip);
+  const rate = xoRate(trip.id, trip.krwPerUnit > 0 ? trip.krwPerUnit : 0, code);
+  const krwText = amount > 0 && code !== "KRW" && rate > 0 ? "약 " + wonLabel(amount * rate) : "";
+  const note = [w.purchased ? "장부" : "예상", krwText].filter(Boolean).join(" · ");
   return `<div class="shop-wish ${w.purchased ? "done" : ""}">
     <button type="button" class="soft-check" data-action="wish-buy" data-id="${escape(w.id)}" aria-pressed="${w.purchased}" aria-label="${w.purchased ? "이미 장부에 기록됨" : "구매 완료"}">${icon("check")}</button>
     <span class="shop-cat" aria-hidden="true">${cat.glyph}</span>
@@ -308,7 +311,7 @@ function wishRow(trip, w) {
       <span class="shop-wish-name">${escape(w.name || "이름 없음")}</span>
       <span class="shop-wish-cat">${escape(cat.label)}</span>
     </button>
-    <span class="shop-wish-price">${escape(moneySign(amount, trip))}<small>${w.purchased ? "장부" : "예상"}</small></span>
+    <span class="shop-wish-price">${escape(moneySign(amount, trip))}<small>${escape(note)}</small></span>
   </div>`;
 }
 

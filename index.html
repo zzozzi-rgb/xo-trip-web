@@ -60,7 +60,7 @@
   <div class="app-shell">
     <header class="topbar">
       <h1 class="topbar-title" id="topbar-title">XO TRIP</h1>
-      <button type="button" class="language-pill" id="language-pill" data-action="phrases" hidden>
+      <button type="button" class="language-pill" id="language-pill" data-action="phrases" title="현지어 회화 카드 — 상대에게 크게 보여 주는 문장" aria-label="현지어 회화 카드 열기" hidden>
         <svg class="icon" aria-hidden="true" fill="currentColor"><use href="#i-translate"/></svg>
         <span id="language-label">일본어</span>
       </button>
@@ -76,7 +76,7 @@
       <a href="#explore" data-route="explore">
         <span class="nav-indicator" aria-hidden="true"></span>
         <svg class="icon" aria-hidden="true" fill="currentColor"><use href="#i-explore"/></svg>
-        <span class="nav-label">탐색</span>
+        <span class="nav-label">홈</span>
       </a>
       <a href="#schedule" data-route="schedule">
         <span class="nav-indicator" aria-hidden="true"></span>
@@ -116,9 +116,10 @@
     <div class="sheet-body" id="sheet-body"></div>
   </dialog>
 
-  <div id="bigcard" hidden>
+  <!-- 큰 회화 카드: 회화 시트(모달) 위에 뜨도록 dialog 로 연다. -->
+  <dialog id="bigcard" hidden style="width:100%;height:100%;max-width:none;max-height:none;border:0;margin:0" aria-label="큰 글씨 카드">
     <button type="button" class="bigcard-close" data-action="bigcard-close" aria-label="닫기"><svg class="icon" aria-hidden="true" fill="currentColor"><use href="#i-close"/></svg></button>
     <div id="bigcard-body"></div>
-  </div>
+  </dialog>
 </body>
 </html>

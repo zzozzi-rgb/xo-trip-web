@@ -23,6 +23,9 @@ const aiWizard = (() => {
     access: ["배려", true, ["유모차", "휠체어", "어르신 휴식 자주", "해당 없음"], "해당 없음"],
     weather: ["날씨", false, ["비 오는 날 대안 포함", "필요 없음"]],
   };
+  const companionPeople = new Map([
+    ["혼자", 1], ["연인", 2], ["친구", 3], [family, 4], ["부모님과", 3], ["단체", 6],
+  ]);
 
   function read(key) {
     try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
@@ -39,6 +42,7 @@ const aiWizard = (() => {
   let pending = read(pendingKey);
   let wizard, sheet, scroller, progress, footer;
   let view = "form";
+  let step = 0;
   let returnFocus;
   let sheetDismiss;
   let sending = false;
@@ -61,9 +65,11 @@ const aiWizard = (() => {
   }
   function duration(nights) { return nights === null ? "" : nights ? `${nights}박 ${nights + 1}일` : "당일"; }
   function nights() { return draft.undecided ? (draft.nights ?? 1) : nightsBetween(draft.start, draft.end); }
+  function people() { return draft.people ?? companionPeople.get(draft.companion) ?? null; }
   function travelers() {
     const ages = draft.companion === family && clean(draft.ages);
-    return joined([draft.companion, draft.people && `${draft.people}명`, ages && `아이 ${ages}세`]);
+    const count = people();
+    return joined([draft.companion, count && `${count}명`, ages && `아이 ${ages}세`]);
   }
 
   function answers() {
@@ -117,17 +123,16 @@ const aiWizard = (() => {
       <button type="button" data-ai="step-down" aria-label="${label} 줄이기">${icon("remove")}</button>
       <output data-ai-count data-unit="${unit}" aria-live="polite"></output>
       <button type="button" data-ai="step-up" aria-label="${label} 늘리기">${icon("add")}</button>
-      ${key === "people" ? button("clear-people", "선택 지우기", "ai-text") : ""}</div></fieldset>`;
+      ${key === "people" ? button("clear-people", "인원 초기화", "ai-text") : ""}</div></fieldset>`;
   }
 
   function section(index, content) {
-    return `<section class="ai-section" aria-labelledby="ai-section-${index}"><h2 id="ai-section-${index}" tabindex="-1">${groups[index]}</h2>${content}</section>`;
+    return `<section class="ai-section" aria-labelledby="ai-section-${index}" hidden><h2 id="ai-section-${index}" tabindex="-1">${groups[index]}</h2>${content}</section>`;
   }
 
   function formHtml() {
-    return `<p class="ai-handoff ai-handoff--top">조건을 고르면 요청 문구를 만들어 ChatGPT 같은 AI로 넘겨요. 일정은 그 AI가 짜고, 받은 답을 붙여넣으면 이 앱에 들어와요.</p>
-      <div class="ai-summary"></div>
-      ${section(0, `${field("place", "어디로", { placeholder: "도쿄, 요코하마", required: true, error: "place" })}
+    return `${section(0, `<p class="ai-handoff">여행 조건을 고르면 AI에 보낼 요청 문구를 만들어요. 받은 답을 붙여넣으면 XO Trip에 일정이 들어와요.</p>
+        ${field("place", "어디로", { placeholder: "도쿄, 요코하마", required: true, error: "place" })}
         <p class="ai-error" id="ai-error-place" role="alert" hidden></p>
         <fieldset class="ai-question"><legend>언제 <small>필수</small></legend>
           <div class="ai-pair" data-ai-dates>
@@ -138,7 +143,7 @@ const aiWizard = (() => {
           <div data-ai-nights hidden>${stepper("nights", "몇 박", "박", 0, Infinity)}</div>
           <p class="ai-error" id="ai-error-dates" role="alert" hidden></p>
         </fieldset>
-        ${chips("companion")}${stepper("people", "인원", "명", 1, 20)}
+        ${chips("companion")}${stepper("people", "인원 (직접 수정)", "명", 1, 20)}
         <div data-ai-ages hidden>${field("ages", "아이 나이", { placeholder: "5, 8" })}</div>`)}
       ${section(1, ["density", "rhythm", "transport", "walking", "budget"].map(chips).join(""))}
       ${section(2, chips("interests") + chips("food") + field("allergies", "못 먹는 것·알레르기") + chips("shopping") + chips("atmosphere"))}
@@ -170,19 +175,14 @@ const aiWizard = (() => {
     });
     wizard.querySelectorAll("[data-ai-stepper]").forEach(control => {
       const { aiStepper: key, min, max } = control.dataset;
-      const value = draft[key] ?? (key === "nights" ? 1 : null);
+      const value = key === "people" ? people() : nights();
       const output = control.querySelector("output");
       output.value = value === null ? "선택 안 함" : value === 0 ? "당일" : value + output.dataset.unit;
       control.querySelector("[data-ai=step-down]").disabled = value === null || value <= Number(min);
       control.querySelector("[data-ai=step-up]").disabled = value !== null && value >= Number(max);
       const clear = control.querySelector("[data-ai=clear-people]");
-      if (clear) clear.hidden = value === null;
+      if (clear) clear.hidden = draft.people == null;
     });
-    const place = clean(draft.place);
-    const companion = draft.companion === family ? "가족" : draft.companion;
-    wizard.querySelector(".ai-summary").textContent = place ?
-      joined([place, duration(nights()), [companion, draft.people && `${draft.people}명`].filter(Boolean).join(" "), selected("interests").join("·")]) :
-      "여행지를 입력해 주세요";
     wizard.querySelector(".ai-review").innerHTML = answers().map((rows, index) => rows.length ? `
       <div class="ai-review-group"><div><h3>${groups[index]}</h3>
         <button type="button" class="ai-text" data-ai="edit" data-index="${index}" aria-label="${groups[index]} 수정">수정</button></div>
@@ -213,52 +213,47 @@ const aiWizard = (() => {
     }
     const first = issues.find(([, , message]) => message);
     if (show && first) {
+      if (step !== 0) goTo(0);
       first[1].focus({ preventScroll: true });
       first[1].scrollIntoView({ block: "center" });
     }
     return !first;
   }
 
-  function updateProgress() {
-    if (view !== "form") return;
-    const top = scroller.getBoundingClientRect().top;
-    const headings = [...scroller.querySelectorAll(".ai-section > h2")];
-    let index = headings.reduce((current, heading, i) => heading.getBoundingClientRect().top <= top + 9 ? i : current, 0);
-    if (scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) index = 4;
-    index = Math.max(0, index);
-    if (progress.dataset.index === String(index)) return;
-    progress.dataset.index = index;
-    progress.innerHTML = `<div class="ai-progress-bars" aria-hidden="true">${groups.map((_, i) => `<span class="${i === index ? "active" : ""}"></span>`).join("")}</div>
-      <span>${index + 1} / 5 · ${groups[index]}</span>`;
-  }
-
-  function goTo(index, animate = true) {
-    const title = wizard.querySelector("#ai-section-" + index);
-    title.focus({ preventScroll: true });
-    title.scrollIntoView({ block: "start", behavior: animate && !matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "instant" });
-    updateProgress();
+  function goTo(index, focus = true) {
+    step = index;
+    scroller.querySelectorAll(".ai-section").forEach((section, i) => { section.hidden = i !== step; });
+    progress.querySelectorAll("button").forEach((control, i) => {
+      if (i === step) control.setAttribute("aria-current", "step");
+      else control.removeAttribute("aria-current");
+    });
+    renderFooter();
+    scroller.scrollTop = 0;
+    if (focus) wizard.querySelector("#ai-section-" + step).focus({ preventScroll: true });
   }
 
   function renderFooter() {
+    const previous = step > 0 ? button("previous", "이전") : "";
+    if (step < groups.length - 1) {
+      footer.innerHTML = `<div class="ai-step-actions">${previous}${button("next", "다음", "ai-primary")}</div>`;
+      return;
+    }
     const target = currentAiTarget();
     footer.innerHTML = `<details class="ai-target"><summary>사용할 AI · ${target.label}${icon("chevron_down")}</summary>
       <div class="ai-target-list">${AI_TARGETS.map(t => `<button type="button" data-ai="target" data-key="${t.key}" aria-pressed="${t.key === target.key}">
         ${t.label}${t.key === target.key ? icon("check") : ""}</button>`).join("")}</div></details>
-      <p class="ai-handoff">입력한 조건으로 요청 문구를 만들어 ${escape(target.label)}에서 일정을 받아 와요. 받은 답을 붙여넣으면 앱에 들어와요.</p>
-      ${button("send", target.url ? `${target.label}로 보내기` : "프롬프트 복사하기", "ai-primary", target.url ? "open_in_new" : "content_copy")}`;
+      <p class="ai-handoff">여행지와 날짜를 입력하면 AI에 보낼 수 있어요. 날짜가 정해지지 않았다면 ‘아직 미정’을 선택하세요.</p>
+      <div class="ai-step-actions">${previous}${button("send", target.url ? `${target.label}로 보내기` : "프롬프트 복사하기", "ai-primary", target.url ? "open_in_new" : "content_copy")}</div>`;
   }
 
-  function showForm(index) {
+  function showForm(index = step) {
     view = "form";
     wizard.querySelector("[data-ai=reset]").hidden = false;
     progress.hidden = false;
-    progress.dataset.index = "";
     footer.hidden = false;
     scroller.innerHTML = formHtml();
-    renderFooter();
     updateForm();
-    if (index) goTo(index, false);
-    else { scroller.scrollTop = 0; updateProgress(); }
+    goTo(index, index !== 0);
   }
 
   function externalLink(target) {
@@ -289,12 +284,13 @@ const aiWizard = (() => {
       wizard.innerHTML = `<div class="ai-layout"><header class="ai-header">
         <button type="button" class="ai-icon-btn" data-ai="back" aria-label="뒤로가기">${icon("arrow_back")}</button>
         <h1 id="ai-wizard-title" tabindex="-1">AI로 여행 만들기</h1>${button("reset", "초기화", "ai-text")}</header>
-        <div class="ai-progress"></div><div class="ai-scroll"></div><footer class="ai-footer"></footer></div>`;
+        <nav class="ai-progress" aria-label="여행 계획 단계">${groups.map((label, index) =>
+          `<button type="button" data-ai="jump" data-index="${index}">${label}</button>`).join("")}</nav>
+        <div class="ai-scroll"></div><footer class="ai-footer"></footer></div>`;
       document.body.append(wizard);
       scroller = wizard.querySelector(".ai-scroll");
       progress = wizard.querySelector(".ai-progress");
       footer = wizard.querySelector(".ai-footer");
-      scroller.addEventListener("scroll", updateProgress, { passive: true });
       wizard.addEventListener("click", handleWizardClick);
       wizard.addEventListener("input", event => {
         const control = event.target;
@@ -305,7 +301,12 @@ const aiWizard = (() => {
         validate(false);
       });
       wizard.addEventListener("close", () => {
-        if (!wizard.open && returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+        if (wizard.open || !returnFocus) return;
+        if (returnFocus.isConnected) returnFocus.focus({ preventScroll: true });
+        if (view === "form" && Object.values(read(draftKey) || {}).some(value =>
+          Array.isArray(value) ? value.length : value !== "" && value !== false && value != null)) {
+          toast("입력한 내용은 저장됐어요. 다시 열면 이어서 작성할 수 있어요.");
+        }
       });
       window.visualViewport?.addEventListener("resize", updateKeyboard);
       wizard.addEventListener("focusin", updateKeyboard);
@@ -317,7 +318,7 @@ const aiWizard = (() => {
     }
     if (pending && index == null) showWaiting();
     else showForm(index);
-    if (!index) wizard.querySelector("#ai-wizard-title").focus({ preventScroll: true });
+    if (view !== "form" || step === 0) wizard.querySelector("#ai-wizard-title").focus({ preventScroll: true });
   }
 
   function updateKeyboard() {
@@ -645,11 +646,16 @@ const aiWizard = (() => {
         showSheet("입력한 답을 지울까요?", "", "", button("confirm-reset", "초기화", "ai-primary") + button("sheet-close", "취소"));
         return;
       case "send": send(); return;
+      case "previous": goTo(step - 1); return;
+      case "next":
+        if (step !== 0 || validate()) goTo(step + 1);
+        return;
       case "target":
         setAiTarget(control.dataset.key);
         renderFooter();
         footer.querySelector("summary").focus();
         return;
+      case "jump":
       case "edit": goTo(Number(control.dataset.index)); return;
       case "review": showForm(4); return;
       case "paste": paste("new"); return;
@@ -670,7 +676,7 @@ const aiWizard = (() => {
       case "step-down":
       case "step-up": {
         const { aiStepper: key, min, max } = control.closest("[data-ai-stepper]").dataset;
-        const old = draft[key] ?? (key === "nights" ? 1 : 0);
+        const old = key === "people" ? (people() ?? 0) : nights();
         const delta = control.dataset.ai === "step-up" ? 1 : -1;
         draft[key] = Math.max(Number(min), Math.min(Number(max), old + delta));
         break;
@@ -698,7 +704,7 @@ const aiWizard = (() => {
         draft = {};
         write(draftKey, null);
         dismissSheet();
-        showForm();
+        showForm(0);
         wizard.querySelector("#ai-wizard-title").focus({ preventScroll: true });
         break;
       case "copied":

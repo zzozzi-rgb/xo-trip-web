@@ -88,7 +88,7 @@ function parseFlight(ticket) {
     toCode: to.code, toCity: to.city, toTerminal: terminalSide === 1 ? terminal : "",
     depTime: times[0] || "", arrTime: times[1] || "",
     dateLabel, cabin: [cabin, seatClass ? "(" + seatClass + ")" : ""].filter(Boolean).join(" "),
-    seat: "", passengers,
+    seat: seatOfFlight(ticket), passengers,
   };
 }
 
@@ -131,10 +131,14 @@ function closestPassIndex(trip, list) {
   return list.length - 1;
 }
 
+// 좌석: "좌석 32A" · "seat 12C" · "32A석" · 그냥 "32A" 순으로 찾는다.
+// 시각(09:30)이나 편명(7C101)과 헷갈리지 않게 숫자 1~2자리 + 알파벳 1자 + 단어 경계만 본다.
 function seatOfFlight(ticket, pass) {
-  const haystack = [ticket.subtitle, ticket.note].join(" ");
-  const match = /좌석\s*[:：]?\s*([0-9]{1,3}\s?[A-K])/i.exec(haystack) ||
-    /([0-9]{1,2}\s?[A-K])\s*(?:석|번)/i.exec(haystack);
+  const haystack = [ticket.subtitle, ticket.note, pass && pass.seat].filter(Boolean).join(" ");
+  const labeled = /(?:좌석|seat)\s*[:：]?\s*([1-9][0-9]?[A-K])\b/i.exec(haystack);
+  const suffixed = /([1-9][0-9]?\s?[A-K])\s*(?:석|번)/i.exec(haystack);
+  const bare = /(?:^|[^0-9A-Za-z])([1-9][0-9]?[A-K])\b/i.exec(haystack);
+  const match = labeled || suffixed || bare;
   return match ? match[1].replace(/\s/g, "").toUpperCase() : "미지정";
 }
 
@@ -164,7 +168,7 @@ function renderBpOverlay() {
   if (!bpView || !bpView.list.length) { root.hidden = true; return; }
   const { t, pass } = bpView.list[bpView.index];
   const barcode = t.code || pass.flightNo || t.title || "XO TRIP";
-  const seat = seatOfFlight(t, pass);
+  const seat = pass.seat || "미지정";
   root.innerHTML = `
     <div class="bp-full-top">
       <span class="kicker">BOARDING PASS</span>
@@ -522,7 +526,7 @@ function passBody(trip, flights, others) {
   parts.push(`<div class="tab-actions"><button type="button" class="icon-square" data-action="ticket-new" aria-label="티켓 추가">${icon("add")}</button></div>`);
   parts.push(others.length
     ? `<div class="pass-tickets">${others.map(t => ticketRow(trip, t)).join("")}</div>`
-    : `<p class="shop-empty">저장한 티켓·예약이 없습니다.</p>`);
+    : `<p class="shop-empty">${flights.length ? "탑승권 외 예약·티켓은 없어요." : "저장한 티켓·예약이 없습니다."}</p>`);
   if (trip.reservations.length) {
     parts.push(sectionHeader("확정 예약 상세", trip.reservations.length + "건"));
     parts.push(`<div class="pass-tickets">${trip.reservations.map(reservationRow).join("")}</div>`);
@@ -802,7 +806,7 @@ function boardingPassCard(t, pass) {
     <div class="hairline bp-hr"></div>
     <div class="bp-fields">
       ${miniField("예약", t.code || "—", t.code)}
-      ${miniField("좌석", "미지정", "")}
+      ${miniField("좌석", pass.seat || "미지정", "")}
       ${pass.passengers ? miniField("탑승", pass.passengers, "") : ""}
     </div>
     ${voucherStripHtml(t.id, t.title || "항공권")}
@@ -999,7 +1003,7 @@ function openTicketEditor(t) {
   showDialog(t ? "티켓·예약 수정" : "티켓·예약 추가", `<form class="editor" data-form="ticket" data-id="${escape(t?.id || "")}">
     <label>구분<select name="type">${Object.entries(TYPE_LABEL).map(([k, l]) => `<option value="${k}" ${value.type === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
     <label>제목<input name="title" maxlength="120" value="${escape(value.title)}" required></label>
-    <label>시간·구간·좌석<input name="subtitle" maxlength="200" value="${escape(value.subtitle)}" placeholder="예: 12/8(화) 08:40 김포 → 10:45 하네다 T3"></label>
+    <label>시간·구간·좌석<input name="subtitle" maxlength="200" value="${escape(value.subtitle)}" placeholder="예: 1/10(금) 09:30 인천 → 13:30 도착공항 32A"></label>
     <label>예약번호·코드<input name="code" maxlength="80" value="${escape(value.code)}"></label>
     <label>링크 URL<input name="url" maxlength="300" value="${escape(value.url)}"></label>
     <label>전화<input name="phone" maxlength="30" value="${escape(value.phone)}"></label>

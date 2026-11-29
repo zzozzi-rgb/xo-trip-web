@@ -435,19 +435,70 @@ function helpTopicsHtml(topics) {
     ${(t.notes || []).map(n => `<p class="note"><b>${escape(n.label)}</b> ${bold(n.text)}</p>`).join("")}</div></details>`).join("");
 }
 
+// 여행지 이름 → 통화·시간대·회화 언어. 새 여행을 만들 때 여행지를 쓰면 자동으로 채운다.
+const DESTINATIONS = [
+  [/도쿄|오사카|교토|후쿠오카|삿포로|오키나와|나고야|요코하마|고베|나라|홋카이도|일본|tokyo|osaka|kyoto|japan/i, "JPY", "Asia/Tokyo", "ja"],
+  [/방콕|치앙마이|푸켓|파타야|끄라비|태국|bangkok|thailand|phuket/i, "THB", "Asia/Bangkok", "th"],
+  [/다낭|하노이|호치민|나트랑|푸꾸옥|베트남|danang|hanoi|vietnam/i, "VND", "Asia/Ho_Chi_Minh", "vi"],
+  [/타이베이|타이완|대만|가오슝|taipei|taiwan/i, "TWD", "Asia/Taipei", "zh"],
+  [/홍콩|마카오|hong ?kong|macau/i, "HKD", "Asia/Hong_Kong", "zh"],
+  [/상하이|베이징|칭다오|중국|shanghai|beijing|china/i, "CNY", "Asia/Shanghai", "zh"],
+  [/싱가포르|singapore/i, "SGD", "Asia/Singapore", "en"],
+  [/세부|마닐라|보라카이|보홀|필리핀|cebu|manila|philippines/i, "PHP", "Asia/Manila", "en"],
+  [/쿠알라룸푸르|코타키나발루|말레이시아|kuala lumpur|malaysia/i, "MYR", "Asia/Kuala_Lumpur", "en"],
+  [/발리|자카르타|인도네시아|bali|indonesia/i, "IDR", "Asia/Makassar", "en"],
+  [/파리|니스|프랑스|paris|france/i, "EUR", "Europe/Paris", "fr"],
+  [/로마|밀라노|피렌체|베네치아|이탈리아|rome|italy/i, "EUR", "Europe/Rome", "en"],
+  [/바르셀로나|마드리드|스페인|barcelona|madrid|spain/i, "EUR", "Europe/Madrid", "en"],
+  [/베를린|뮌헨|독일|berlin|germany/i, "EUR", "Europe/Berlin", "en"],
+  [/런던|영국|london|england|uk\b/i, "GBP", "Europe/London", "en"],
+  [/취리히|인터라켄|스위스|zurich|switzerland/i, "CHF", "Europe/Zurich", "en"],
+  [/하와이|호놀룰루|hawaii|honolulu/i, "USD", "Pacific/Honolulu", "en"],
+  [/괌|사이판|guam|saipan/i, "USD", "Pacific/Guam", "en"],
+  [/뉴욕|보스턴|워싱턴|new york/i, "USD", "America/New_York", "en"],
+  [/엘에이|LA\b|로스앤젤레스|샌프란시스코|라스베이거스|시애틀|los angeles|san francisco|las vegas/i, "USD", "America/Los_Angeles", "en"],
+  [/시드니|멜버른|호주|sydney|melbourne|australia/i, "AUD", "Australia/Sydney", "en"],
+  [/밴쿠버|토론토|캐나다|vancouver|toronto|canada/i, "CAD", "America/Vancouver", "en"],
+  [/제주|서울|부산|강릉|경주|여수|한국|korea|seoul/i, "KRW", "Asia/Seoul", "ko"],
+];
+function destinationOf(place) {
+  const p = String(place || "").trim();
+  if (!p) return null;
+  const hit = DESTINATIONS.find(([re]) => re.test(p));
+  return hit ? { currency: hit[1], timezone: hit[2], languageCode: hit[3] } : null;
+}
+
 function openNewTrip() {
   showDialog("새 여행 만들기", `<form class="editor" data-form="trip">
-    <label>여행 이름<input name="title" maxlength="80" placeholder="예: 도쿄"></label>
-    <label>여행지<input name="place" maxlength="80" placeholder="예: 도쿄"></label>
+    <label>여행지 <small class="meta">필수</small><input name="place" maxlength="80" placeholder="예: 오사카, 방콕, 파리" required data-trip-place></label>
+    <label>여행 이름<input name="title" maxlength="80" placeholder="비우면 여행지 이름으로"></label>
     <div class="editor-columns">
-      <label>시작일<input name="startDate" type="date" required></label>
-      <label>종료일<input name="endDate" type="date"></label>
+      <label>출발 <small class="meta">필수</small><input name="startDate" type="date" required></label>
+      <label>도착<input name="endDate" type="date"></label>
     </div>
-    <div class="editor-columns">
-      <label>통화<input name="currency" maxlength="3" placeholder="JPY" value="JPY"></label>
-      <label>시간대<input name="timezone" maxlength="40" placeholder="Asia/Tokyo" value="Asia/Tokyo"></label>
-    </div>
+    <p class="meta" data-trip-auto>여행지를 쓰면 통화·시간대·회화 언어가 자동으로 맞춰져요.</p>
+    <details class="fold" data-trip-advanced><summary><span>통화·시간대 직접 고르기</span><span class="fold-sign" aria-hidden="true"></span></summary>
+      <div class="fold-body editor-columns">
+        <label>통화<input name="currency" maxlength="3" placeholder="예: JPY"></label>
+        <label>시간대<input name="timezone" maxlength="40" placeholder="예: Asia/Tokyo"></label>
+        <input type="hidden" name="languageCode">
+      </div>
+    </details>
     <button class="button">여행 만들기</button></form>`);
+  const form = document.querySelector("form[data-form=trip]");
+  const place = form?.querySelector("[data-trip-place]");
+  place?.addEventListener("input", () => {
+    const d = destinationOf(place.value);
+    const note = form.querySelector("[data-trip-auto]");
+    if (d) {
+      form.currency.value = d.currency;
+      form.timezone.value = d.timezone;
+      form.languageCode.value = d.languageCode;
+      note.textContent = `통화 ${d.currency} · 시간대 ${d.timezone} 로 맞췄어요. 다르면 아래에서 고치세요.`;
+    } else if (place.value.trim()) {
+      note.textContent = "이 여행지는 자동으로 못 맞췄어요. 아래 '통화·시간대 직접 고르기'에서 넣어 주세요(비워도 만들 수 있어요).";
+    }
+  });
 }
 
 // ---- 여행 관리 시트 (TripManagerSheet.kt) --------------------------------
@@ -459,7 +510,7 @@ function openManage(startWithAi = false) {
       ${globalThis.XO_CLOUD_UI?.sectionHtml(null) || ""}
       <div class="manage-actions">
         <button type="button" class="button" data-action="new-trip-ai">AI로 여행 만들기 · 수정</button>
-        <label class="button button--outline file-button">일정 파일 열기<input type="file" accept=".json,application/json" data-import hidden></label>
+        <label class="button button--outline file-button">받은 일정 열기<input type="file" accept=".json,application/json" data-import hidden></label>
         <button type="button" class="button button--outline" data-action="ai-apply-clipboard">AI가 만든 일정 붙여넣기</button>
         <button type="button" class="button button--outline" data-action="new-trip">새 여행 만들기(직접 입력)</button>
       </div>`);
@@ -480,13 +531,15 @@ function renderManagerSheet() {
       <div class="sheet-title-row">
         <h2 id="sheet-title">여행 관리</h2>
         <button type="button" class="small-action" data-action="help">도움말</button>
+        <button type="button" class="sheet-close" data-action="sheet-close" aria-label="닫기">${icon("close")}</button>
       </div>
       <p class="sheet-sub">${escape([trip.title, "일정 " + itemsOf(trip).length + "건"].join("  ·  "))}</p>
     </div>
     ${sectionHeader("내 여행", list.length + "개", 16)}
     ${list.map(t => managerTripRow(t, t.id === trip.id, list.length > 1)).join("")}
     <div class="sheet-row-action">
-      <label class="small-action file-button">일정 파일 열기<input type="file" accept=".json,application/json" data-import hidden></label>
+      <label class="small-action file-button">받은 일정 열기<input type="file" accept=".json,application/json" data-import hidden></label>
+      <button type="button" class="small-action" data-action="new-trip">+ 새 여행</button>
     </div>
     ${sectionHeader("여행 도구", "", 16)}
     ${managerEntry("auto_awesome", "AI로 여행 만들기 · 수정", "ai", () => aiPanelHtml(trip))}
@@ -558,21 +611,23 @@ function settingsPanelHtml(trip) {
 
 function peoplePanelHtml(trip) {
   const collaboration = globalThis.XO_CLOUD_UI?.sectionHtml(trip);
-  return `
-    ${collaboration ? `<section class="people-section">
+  const together = collaboration ? `<section class="people-section">
       <header class="people-heading">
         <h3>같이 고치기</h3>
         <p class="meta">초대 링크로 들어온 사람과 일정을 함께 고칩니다. 둘 다 로그인이 필요해요.</p>
       </header>
       ${collaboration}
-    </section>` : ""}
-    <section class="people-section">
+    </section>` : "";
+  const viewOnly = `<section class="people-section">
       <header class="people-heading">
         <h3>일정만 보여 주기</h3>
-        <p class="meta">앱이나 로그인이 없어도 돼요. 이름을 넣고 함께하는 일정만 골라 링크로 보냅니다. 개인 일정은 자동으로 빠져요.</p>
+        <p class="meta">앱이나 로그인이 없어도 돼요. 이름을 넣고 함께하는 일정만 골라 링크로 보냅니다. 개인 일정은 자동으로 빠져요. 친구가 여러 명이면 한 명씩 이름을 넣어 각자 링크를 만드세요.</p>
       </header>
       <div data-mates-panel>${matesPanelHtml(trip)}</div>
     </section>`;
+  // 로그인 전에는 로그인 없이 바로 쓰는 '일정만 보여 주기'를 위에 둔다.
+  const signedIn = !!globalThis.XO_CLOUD?.session?.();
+  return signedIn ? together + viewOnly : viewOnly + together;
 }
 
 function initMateSelection(mate) {
@@ -582,6 +637,8 @@ function initMateSelection(mate) {
   mateSelected = new Set(pickable
     .filter(i => i.together && (!i.togetherMates || !i.togetherMates.length || i.togetherMates.includes(mate)))
     .map(i => i.id));
+  // '함께' 표시한 일정이 하나도 없으면 고를 수 있는 일정을 모두 체크해 두고, 빼고 싶은 것만 끄게 한다.
+  if (!mateSelected.size) mateSelected = new Set(pickable.map(i => i.id));
   mateSelectedFor = mate;
 }
 
@@ -628,6 +685,7 @@ function matesPanelHtml(trip) {
       <button type="button" class="button--outline" data-action="mate-link">링크 만들기</button>
       <button type="button" class="button--outline" data-action="mate-json">일정 파일 내보내기</button>
     </div>
+    <p class="meta">짧은 링크: 카톡에 보내기 좋은 짧은 주소이고, 친구가 남긴 좋아요·메모를 여기서 볼 수 있어요(인터넷 필요). 링크: 일정을 주소 안에 통째로 담아 길지만 서버 없이 열려요.</p>
     ${mate ? reactionsHtml(mate) : ""}
   </div>`;
 }
@@ -1308,10 +1366,14 @@ function handleSubmit(kind, form) {
   const trip = activeTrip();
   if (kind === "trip") {
     const v = new FormData(form);
+    const place = v.get("place").trim();
+    const auto = destinationOf(place) || {};
     const created = model.newTrip({
-      title: v.get("title").trim(), place: v.get("place").trim(),
+      title: v.get("title").trim(), place,
       startDate: v.get("startDate"), endDate: v.get("endDate"),
-      currency: v.get("currency").trim(), timezone: v.get("timezone").trim(),
+      currency: v.get("currency").trim() || auto.currency || "",
+      timezone: v.get("timezone").trim() || auto.timezone || "",
+      languageCode: (v.get("languageCode") || "").trim() || auto.languageCode || "",
     });
     if (!saveTripObject(created.id, created)) return;
     closeDialog();
