@@ -17,7 +17,8 @@ const SHARE_LINKS_KEY = "xo-trip-share-links";
 const CAT_FALLBACK = {
   MEAL: "식사", COFFEE: "커피", CAFE: "카페", DRINK: "술", MOVE: "이동", SHOP: "쇼핑",
   SEE: "명소", ART: "미술", WALK: "산책", STAY: "숙소", CAMERA: "카메라", PHOTO: "사진",
-  CLOTHES: "옷", ARCH: "건축", JAZZ: "째즈", TEMPLE: "사원", MARKET: "시장", MASSAGE: "마사지",
+  CLOTHES: "옷", ARCH: "건축", JAZZ: "재즈", TEMPLE: "사원", MARKET: "시장", MASSAGE: "마사지",
+  MISC: "기타", ETC: "기타",
 };
 const DEFAULT_CATEGORIES = [
   { key: "MEAL", label: "식사" }, { key: "COFFEE", label: "커피" }, { key: "SEE", label: "명소" },
@@ -184,12 +185,29 @@ let pendingImportRaw = null;
 let pendingRestore = null;
 let mateReactionsCache = {};
 
+// 이 탭에서 지운 여행 id — 저장 직전 병합에서 되살아나지 않게 한다.
+const deletedTripIds = new Set();
+
+// 다른 탭(또는 설치된 앱)이 저장해 둔 여행 중 이 탭 메모리에 없는 것을 합친다.
+// 통째로 덮어써서 다른 탭에서 만든 여행이 사라지는 것을 막는다.
+function mergeStoredTrips() {
+  const stored = normalizeState(readState());
+  for (const id of Object.keys(stored.trips)) {
+    if (Object.hasOwn(state.trips, id) || deletedTripIds.has(id)) continue;
+    state.trips[id] = stored.trips[id];
+    for (const key of ["items", "tickets", "done", "checklist", "wishlist", "duty"]) {
+      if (!Object.hasOwn(state[key], id) && Object.hasOwn(stored[key], id)) state[key][id] = stored[key][id];
+    }
+  }
+}
+
 function save({ quiet = false } = {}) {
   try {
+    mergeStoredTrips();
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     return true;
   } catch {
-    if (!quiet) toast("브라우저 저장 공간을 사용할 수 없습니다. 여행 관리에서 일정 파일로 백업해 주세요.");
+    if (!quiet) toast("브라우저 저장 공간을 사용할 수 없어요. 여행 관리에서 일정 파일로 백업해 주세요.");
     return false;
   }
 }
@@ -231,6 +249,24 @@ function categoriesOf(trip) { return trip.categories.length ? trip.categories : 
 function tripMeta(trip) {
   return [model.headerLine(trip), "일정 " + itemsOf(trip).length + "건"].filter(Boolean).join(" · ");
 }
+// 새 여행에서 적은 인원·동행을 "2명 · 친구"처럼 보여 준다.
+function tripPartyLine(trip) {
+  const party = obj(trip.extra).party || trip.party;
+  if (!party || typeof party !== "object") return "";
+  const parts = [];
+  const size = Number(party.size);
+  if (Number.isFinite(size) && size > 0) parts.push(size + "명");
+  if (party.with) parts.push(String(party.with));
+  return parts.join(" · ");
+}
+// 목록 동그라미에 넣을 한 글자 — "[", "(", "#", 공백, 이모지 같은 앞머리 기호는 건너뛴다.
+function firstLetterOf(value) {
+  const match = String(value || "").match(/\p{L}/u);
+  return match ? match[0] : "";
+}
+function tripInitial(trip) {
+  return firstLetterOf(trip.title) || firstLetterOf(trip.place) || "여";
+}
 
 // ---- 도우미 -------------------------------------------------------------
 
@@ -264,7 +300,8 @@ function fileSafe(value) {
 function moneySign(amount, trip) {
   if (amount == null) return "";
   const sign = trip.currencySymbol || CURRENCY_SIGN[trip.currency || ""] || "";
-  const num = Number(amount).toLocaleString("en-US", { maximumFractionDigits: 0 });
+  const cents = ["USD", "EUR", "GBP", "AUD", "CAD", "SGD", "CHF", "MYR"].includes(String(trip.currency || "").toUpperCase()) && !Number.isInteger(Number(amount));
+  const num = Number(amount).toLocaleString("en-US", { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
   return sign ? sign + num : (trip.currencyUnit ? num + trip.currencyUnit : num);
 }
 function money(amount, trip) { return model.money(amount, trip); }
@@ -441,12 +478,14 @@ const DESTINATIONS = [
   [/방콕|치앙마이|푸켓|파타야|끄라비|태국|bangkok|thailand|phuket/i, "THB", "Asia/Bangkok", "th"],
   [/다낭|하노이|호치민|나트랑|푸꾸옥|베트남|danang|hanoi|vietnam/i, "VND", "Asia/Ho_Chi_Minh", "vi"],
   [/타이베이|타이완|대만|가오슝|taipei|taiwan/i, "TWD", "Asia/Taipei", "zh"],
-  [/홍콩|마카오|hong ?kong|macau/i, "HKD", "Asia/Hong_Kong", "zh"],
+  [/마카오|macau/i, "MOP", "Asia/Macau", "zh"],
+  [/홍콩|hong ?kong/i, "HKD", "Asia/Hong_Kong", "zh"],
   [/상하이|베이징|칭다오|중국|shanghai|beijing|china/i, "CNY", "Asia/Shanghai", "zh"],
   [/싱가포르|singapore/i, "SGD", "Asia/Singapore", "en"],
   [/세부|마닐라|보라카이|보홀|필리핀|cebu|manila|philippines/i, "PHP", "Asia/Manila", "en"],
   [/쿠알라룸푸르|코타키나발루|말레이시아|kuala lumpur|malaysia/i, "MYR", "Asia/Kuala_Lumpur", "en"],
-  [/발리|자카르타|인도네시아|bali|indonesia/i, "IDR", "Asia/Makassar", "en"],
+  [/발리|bali/i, "IDR", "Asia/Makassar", "en"],
+  [/자카르타|인도네시아|jakarta|indonesia/i, "IDR", "Asia/Jakarta", "en"],
   [/파리|니스|프랑스|paris|france/i, "EUR", "Europe/Paris", "fr"],
   [/로마|밀라노|피렌체|베네치아|이탈리아|rome|italy/i, "EUR", "Europe/Rome", "en"],
   [/바르셀로나|마드리드|스페인|barcelona|madrid|spain/i, "EUR", "Europe/Madrid", "en"],
@@ -458,7 +497,8 @@ const DESTINATIONS = [
   [/뉴욕|보스턴|워싱턴|new york/i, "USD", "America/New_York", "en"],
   [/엘에이|LA\b|로스앤젤레스|샌프란시스코|라스베이거스|시애틀|los angeles|san francisco|las vegas/i, "USD", "America/Los_Angeles", "en"],
   [/시드니|멜버른|호주|sydney|melbourne|australia/i, "AUD", "Australia/Sydney", "en"],
-  [/밴쿠버|토론토|캐나다|vancouver|toronto|canada/i, "CAD", "America/Vancouver", "en"],
+  [/토론토|toronto/i, "CAD", "America/Toronto", "en"],
+  [/밴쿠버|캐나다|vancouver|canada/i, "CAD", "America/Vancouver", "en"],
   [/제주|서울|부산|강릉|경주|여수|한국|korea|seoul/i, "KRW", "Asia/Seoul", "ko"],
 ];
 function destinationOf(place) {
@@ -476,6 +516,21 @@ function openNewTrip() {
       <label>출발 <small class="meta">필수</small><input name="startDate" type="date" required></label>
       <label>도착<input name="endDate" type="date"></label>
     </div>
+    <p class="meta" data-trip-error style="color:var(--error)" hidden>도착일이 출발일보다 빨라요. 날짜를 다시 골라 주세요.</p>
+    <div class="editor-columns">
+      <label>인원 <small class="meta">선택</small><input name="partySize" type="number" min="1" max="20" step="1" value="2" inputmode="numeric"></label>
+      <label>누구와 <small class="meta">선택</small>
+        <select name="partyWith">
+          <option value="">아직 안 정했어요</option>
+          <option value="혼자">혼자</option>
+          <option value="연인">연인</option>
+          <option value="친구">친구</option>
+          <option value="가족(아이 동반)">가족(아이 동반)</option>
+          <option value="부모님과">부모님과</option>
+          <option value="단체">단체</option>
+        </select>
+      </label>
+    </div>
     <p class="meta" data-trip-auto>여행지를 쓰면 통화·시간대·회화 언어가 자동으로 맞춰져요.</p>
     <details class="fold" data-trip-advanced><summary><span>통화·시간대 직접 고르기</span><span class="fold-sign" aria-hidden="true"></span></summary>
       <div class="fold-body editor-columns">
@@ -487,6 +542,18 @@ function openNewTrip() {
     <button class="button">여행 만들기</button></form>`);
   const form = document.querySelector("form[data-form=trip]");
   const place = form?.querySelector("[data-trip-place]");
+  // 도착일은 출발일보다 앞설 수 없다 — 날짜 고르는 창의 최소값을 맞춰 준다.
+  const startInput = form?.querySelector("[name=startDate]");
+  const endInput = form?.querySelector("[name=endDate]");
+  const dateError = form?.querySelector("[data-trip-error]");
+  const syncEndMin = () => {
+    if (!startInput || !endInput) return;
+    if (startInput.value) endInput.min = startInput.value;
+    else endInput.removeAttribute("min");
+    if (dateError) dateError.hidden = true;
+  };
+  startInput?.addEventListener("change", syncEndMin);
+  endInput?.addEventListener("change", () => { if (dateError) dateError.hidden = true; });
   place?.addEventListener("input", () => {
     const d = destinationOf(place.value);
     const note = form.querySelector("[data-trip-auto]");
@@ -527,13 +594,12 @@ function renderManagerSheet() {
   const list = trips();
   body.innerHTML = `
     <div class="sheet-head">
-      <span class="kicker accent" style="letter-spacing:2.4px">TRIP MANAGER</span>
       <div class="sheet-title-row">
         <h2 id="sheet-title">여행 관리</h2>
         <button type="button" class="small-action" data-action="help">도움말</button>
         <button type="button" class="sheet-close" data-action="sheet-close" aria-label="닫기">${icon("close")}</button>
       </div>
-      <p class="sheet-sub">${escape([trip.title, "일정 " + itemsOf(trip).length + "건"].join("  ·  "))}</p>
+      <p class="sheet-sub">${escape([trip.title, "일정 " + itemsOf(trip).length + "건", tripPartyLine(trip)].filter(Boolean).join("  ·  "))}</p>
     </div>
     ${sectionHeader("내 여행", list.length + "개", 16)}
     ${list.map(t => managerTripRow(t, t.id === trip.id, list.length > 1)).join("")}
@@ -544,7 +610,7 @@ function renderManagerSheet() {
     ${sectionHeader("여행 도구", "", 16)}
     ${managerEntry("auto_awesome", "AI로 여행 만들기 · 수정", "ai", () => aiPanelHtml(trip))}
     ${hairline()}
-    ${managerEntry("group", "같이 가는 사람", "people", () => peoplePanelHtml(trip))}
+    ${managerEntry("group", "일행", "people", () => peoplePanelHtml(trip))}
     ${hairline()}
     ${managerEntry("settings", "설정", "settings", () => settingsPanelHtml(trip))}
   `;
@@ -553,7 +619,7 @@ function renderManagerSheet() {
 function managerTripRow(trip, current, canDelete) {
   return `<div class="trip-row manager ${current ? "current" : ""}">
     <button type="button" class="trip-row-main" data-action="pick-trip" data-id="${escape(trip.id)}">
-      <span class="trip-avatar">${escape(trip.title.slice(0, 1))}</span>
+      <span class="trip-avatar">${escape(tripInitial(trip))}</span>
       <span class="trip-meta"><strong>${escape(trip.title)}</strong><small>${escape(tripMeta(trip))}</small></span>
       ${current ? `<span class="pill positive">보는 중</span>` : ""}
     </button>
@@ -593,7 +659,7 @@ function aiPanelHtml(trip) {
 }
 
 function settingsPanelHtml(trip) {
-  const countText = ["일정 " + itemsOf(trip).length, "티켓 " + ticketsOf(trip).length, "위시 " + wishOf(trip).length, "장부 " + dutyOf(trip).length, "체크 " + doneSet(trip).size].join(" · ");
+  const countText = ["일정 " + itemsOf(trip).length, "티켓·예약 " + ticketsOf(trip).length, "살 것 " + wishOf(trip).length, "지출 내역 " + dutyOf(trip).length, "체크 " + doneSet(trip).size].join(" · ");
   return `<div class="manager-panel">
     <div class="step-heading"><span class="step-title">웹 링크로 공유</span></div>
     <button type="button" class="button--primary manager-btn" data-action="web-link">웹 링크 공유</button>
@@ -613,15 +679,15 @@ function peoplePanelHtml(trip) {
   const collaboration = globalThis.XO_CLOUD_UI?.sectionHtml(trip);
   const together = collaboration ? `<section class="people-section">
       <header class="people-heading">
-        <h3>같이 고치기</h3>
-        <p class="meta">초대 링크로 들어온 사람과 일정을 함께 고칩니다. 둘 다 로그인이 필요해요.</p>
+        <h3>함께 편집</h3>
+        <p class="meta">초대 링크로 참여한 일행과 일정을 함께 편집할 수 있어요. 둘 다 로그인이 필요해요.</p>
       </header>
       ${collaboration}
     </section>` : "";
   const viewOnly = `<section class="people-section">
       <header class="people-heading">
-        <h3>일정만 보여 주기</h3>
-        <p class="meta">앱이나 로그인이 없어도 돼요. 이름을 넣고 함께하는 일정만 골라 링크로 보냅니다. 개인 일정은 자동으로 빠져요. 친구가 여러 명이면 한 명씩 이름을 넣어 각자 링크를 만드세요.</p>
+        <h3>일정 보기 링크</h3>
+        <p class="meta">앱이나 로그인이 없어도 돼요. 일행 이름을 넣고 함께하는 일정만 골라 링크로 보내세요. 개인 일정은 자동으로 빠져요. 일행이 여러 명이면 한 명씩 이름을 넣어 각자 링크를 만드세요.</p>
       </header>
       <div data-mates-panel>${matesPanelHtml(trip)}</div>
     </section>`;
@@ -678,20 +744,20 @@ function matesPanelHtml(trip) {
       <button type="button" class="small-action" data-action="mate-meal-flight">식사·항공 한 번에 함께</button>
       <button type="button" class="small-action" data-action="mate-unshare-all">함께 모두 해제</button>
     </div>
-    <p class="meta">개인 일정(병원·약국·정산 등)은 목록에 나오지 않습니다.</p>
-    <div id="mate-picker">${mate ? matePickerHtml(trip, mate) : `<p class="meta">이름을 입력하거나 고르면 함께할 일정을 고를 수 있습니다.</p>`}</div>
+    <p class="meta">개인 일정(병원·약국·정산 등)은 목록에 나오지 않아요.</p>
+    <div id="mate-picker">${mate ? matePickerHtml(trip, mate) : `<p class="meta">일행 이름을 입력하거나 고르면 함께할 일정을 선택할 수 있어요.</p>`}</div>
     <div class="manage-actions">
       <button type="button" class="button--primary" data-action="mate-short-link">짧은 링크 만들기</button>
-      <button type="button" class="button--outline" data-action="mate-link">링크 만들기</button>
+      <button type="button" class="button--outline" data-action="mate-link">보기 링크 만들기</button>
       <button type="button" class="button--outline" data-action="mate-json">일정 파일 내보내기</button>
     </div>
-    <p class="meta">짧은 링크: 카톡에 보내기 좋은 짧은 주소이고, 친구가 남긴 좋아요·메모를 여기서 볼 수 있어요(인터넷 필요). 링크: 일정을 주소 안에 통째로 담아 길지만 서버 없이 열려요.</p>
+    <p class="meta">짧은 링크는 카카오톡으로 보내기 좋아요. 인터넷에 연결하면 일행이 남긴 좋아요와 메모도 볼 수 있어요. 보기 링크는 주소에 일정을 담아서 길지만 서버 없이 열 수 있어요.</p>
     ${mate ? reactionsHtml(mate) : ""}
   </div>`;
 }
 function matePickerHtml(trip, mate) {
   const pickable = model.pickableItems(itemsOf(trip), mate);
-  if (!pickable.length) return `<p class="meta">보낼 수 있는 일정이 없습니다.</p>`;
+  if (!pickable.length) return `<p class="meta">보낼 수 있는 일정이 없어요.</p>`;
   const groups = trip.days.map(d => ({ d, items: pickable.filter(i => i.day === d.index) })).filter(g => g.items.length);
   return `<div class="mate-list">${groups.map(g => `<fieldset class="share-days"><legend>${g.d.index}일차</legend>
     ${g.items.map(i => `<label class="inline"><input type="checkbox" data-mate-item="${escape(i.id)}" ${mateSelected.has(i.id) ? "checked" : ""}> <span>${escape(i.time || "시간 미정")} · ${escape(i.title)}</span></label>`).join("")}</fieldset>`).join("")}</div>`;
@@ -701,13 +767,25 @@ function matePickerHtml(trip, mate) {
 
 function openSheet() {
   const s = $("#sheet");
-  if (!s.open) s.showModal();
+  if (s.open) return;
+  s.showModal();
+  // 시트를 열 때마다 뒤로 가기 한 칸을 쌓아, 뒤로 가기를 누르면 화면(경로)이 아니라 시트가 닫히게 한다.
+  try { history.pushState({ sheet: 1 }, ""); } catch {}
 }
-function closeSheet() {
+function closeSheet({ fromHistory = false, skipHistoryBack = false } = {}) {
   const s = $("#sheet");
-  if (s.open) s.close();
+  const wasOpen = !!s.open;
+  if (wasOpen) s.close();
   currentMate = ""; mateSelected = new Set(); mateSelectedFor = "";
   managerPanel = "";
+  if (!wasOpen) return;
+  const onSheetEntry = !!(history.state && history.state.sheet);
+  if (skipHistoryBack) {
+    // 곧바로 다른 경로로 이동하는 경우 — 쌓아 둔 시트 칸의 표시만 지운다.
+    if (onSheetEntry) { try { history.replaceState(null, ""); } catch {} }
+  } else if (!fromHistory && onSheetEntry) {
+    history.back();
+  }
 }
 
 // ---- 동작 ---------------------------------------------------------------
@@ -749,14 +827,14 @@ function importTripAsNew(rawObj, { quiet = false } = {}) {
 
 function importTripObject(rawObj) {
   let trip;
-  try { trip = model.parseTrip(rawObj); } catch { toast("일정 파일을 읽지 못했습니다."); return; }
+  try { trip = model.parseTrip(rawObj); } catch { toast("일정 파일을 읽지 못했어요."); return; }
   if (Object.hasOwn(state.trips, trip.id)) {
     openImportChoice(rawObj, trip);
   } else {
     if (!saveTripObject(trip.id, rawObj)) return;
-    closeSheet();
+    closeSheet({ skipHistoryBack: true });
     navigate("schedule");
-    toast(`"${trip.title}" 여행을 추가했습니다`);
+    toast(`"${trip.title}" 여행을 추가했어요`);
   }
 }
 
@@ -765,7 +843,7 @@ function openImportChoice(rawObj, trip) {
   showDialog("같은 여행이 이미 있습니다", `
     <p class="dialog-trip-title">${escape(trip.title)}</p>
     <p class="meta">${escape([trip.place, trip.dateRange, "일정 " + trip.items.length + "건"].filter(Boolean).join(" · "))}</p>
-    <p class="meta">같은 id("${escape(trip.id)}")의 여행이 이 기기에 있습니다. 덮어쓰면 고친 일정·순서는 사라지고, 새 여행으로 추가하면 둘 다 남습니다.</p>
+    <p class="meta">이 기기에 같은 여행 ID(${escape(trip.id)})가 있어요. 덮어쓰면 수정한 일정과 순서가 사라져요. 새 여행으로 추가하면 두 여행을 모두 볼 수 있어요.</p>
     <div class="manage-actions">
       <button type="button" class="button--primary" data-action="import-overwrite">기존 여행 덮어쓰기</button>
       <button type="button" class="button--outline" data-action="import-addnew">새 여행으로 추가</button>
@@ -781,15 +859,15 @@ function importChoice(kind) {
   if (kind === "overwrite") {
     const trip = model.parseTrip(rawObj);
     if (!saveTripObject(trip.id, rawObj)) return;
-    closeSheet();
+    closeSheet({ skipHistoryBack: true });
     navigate("schedule");
-    toast(`"${trip.title}" 여행을 새 일정으로 바꿨습니다`);
+    toast(`"${trip.title}" 여행을 새 일정으로 바꿨어요`);
   } else {
     const trip = importTripAsNew(rawObj);
     if (!trip) return;
-    closeSheet();
+    closeSheet({ skipHistoryBack: true });
     navigate("schedule");
-    toast(`"${trip.title}" 여행을 추가했습니다`);
+    toast(`"${trip.title}" 여행을 추가했어요`);
   }
 }
 
@@ -807,6 +885,7 @@ function deleteTrip(id) {
 function deleteTripConfirmed(id) {
   const trip = trips().find(t => t.id === id);
   if (!trip) return;
+  deletedTripIds.add(id);
   delete state.trips[id];
   ["items", "tickets", "done", "checklist", "wishlist", "duty"].forEach(key => delete state[key][id]);
   if (state.activeTripId === id) state.activeTripId = trips()[0]?.id || null;
@@ -815,7 +894,7 @@ function deleteTripConfirmed(id) {
   render();
   if (!activeTrip()) closeSheet();
   else renderManagerSheet();
-  toast(`"${trip.title}" 여행을 지웠습니다`);
+  toast(`"${trip.title}" 여행을 지웠어요`);
 }
 
 function exportTrip() {
@@ -990,14 +1069,100 @@ function setShareLinkId(trip, mate, id) {
   saveShareLinks(v);
 }
 
+// ---- 공유 미리보기 --------------------------------------------------------
+
+// 공유 고르기 창에서 '이대로 링크 만들기'를 누르면 전역 클릭 처리에서 부른다.
+let sharePreviewSettle = null;
+
+// 받는 사람에게 무엇을 보여 줄지 고르는 창. 취소하면 null 을 돌려준다.
+function askShareChoices(stopCount, { mateNames = false } = {}) {
+  return new Promise(resolve => {
+    const dialog = $("#dialog");
+    let done = false;
+    const finish = value => {
+      if (done) return;
+      done = true;
+      sharePreviewSettle = null;
+      dialog.removeEventListener("close", onClose);
+      resolve(value);
+    };
+    // Esc·취소로 닫혀도 기다리는 쪽이 멈추지 않게 한다.
+    const onClose = () => finish(null);
+    dialog.addEventListener("close", onClose);
+    sharePreviewSettle = () => {
+      const body = $("#dialog-body");
+      const read = key => {
+        const el = body.querySelector(`[data-share-opt="${key}"]`);
+        return el ? el.checked : true;
+      };
+      const choices = {
+        memo: read("memo"),
+        stay: read("stay"),
+        map: read("map"),
+        ticketLinks: read("ticketLinks"),
+        mateNames: mateNames ? read("mateNames") : true,
+      };
+      finish(choices);
+      if (dialog.open) closeDialog();
+    };
+    const row = (key, label, checked) => `
+      <label style="display:flex;align-items:center;gap:10px;cursor:pointer">
+        <input type="checkbox" data-share-opt="${key}"${checked ? " checked" : ""}>
+        <span>${label}</span>
+      </label>`;
+    showDialog("받는 사람에게 보일 내용", `
+      <p class="meta">일정 ${stopCount}곳을 담아요. 받는 사람에게 보여 줄 항목만 체크해 주세요. 체크를 풀면 그 내용은 빠져요.</p>
+      <div style="display:flex;flex-direction:column;gap:12px;margin:16px 0">
+        ${row("memo", "메모", true)}
+        ${row("stay", "숙소", true)}
+        ${row("map", "지도 좌표·검색어", true)}
+        ${row("ticketLinks", "티켓·예약 링크", false)}
+        ${mateNames ? row("mateNames", "일행 이름", true) : ""}
+      </div>
+      <div class="manage-actions">
+        <button type="button" class="button--primary" data-action="share-confirm">이대로 링크 만들기</button>
+        <button type="button" class="text-button" data-action="dialog-close">취소</button>
+      </div>`);
+  });
+}
+
+// 고른 항목을 뺀 복사본을 만든다. 저장된 여행·일정은 건드리지 않는다.
+function shareCopy(trip, items, tickets, choices) {
+  const copyTrip = JSON.parse(JSON.stringify(trip));
+  const copyItems = items.map(item => ({ ...item }));
+  const spotsCopy = () => arr(copyTrip.spots).map(spot => ({ ...spot }));
+  if (!choices.memo) {
+    copyItems.forEach(item => { delete item.memo; });
+    copyTrip.spots = spotsCopy().map(spot => { delete spot.memo; return spot; });
+  }
+  if (!choices.stay) delete copyTrip.stay;
+  if (!choices.map) {
+    copyItems.forEach(item => { delete item.lat; delete item.lon; delete item.mapQuery; });
+    copyTrip.spots = spotsCopy().map(spot => { delete spot.lat; delete spot.lon; return spot; });
+    delete copyTrip.mapUrl;
+  }
+  if (!choices.mateNames) copyItems.forEach(item => { delete item.togetherMates; });
+  const copyTickets = tickets.map(ticket => {
+    const copy = { ...ticket };
+    if (!choices.ticketLinks) delete copy.url;
+    return copy;
+  });
+  return { trip: copyTrip, items: copyItems, tickets: copyTickets };
+}
+
 async function makeWholeLink() {
   const trip = activeTrip();
   if (!trip) return;
-  const link = await model.webLink(trip, itemsOf(trip), ticketsOf(trip));
-  if (!link) { toast("링크로 만들 일정이 없습니다"); return; }
+  const items = itemsOf(trip);
+  if (!items.length) { toast("링크로 만들 일정이 없어요"); return; }
+  const choices = await askShareChoices(items.length);
+  if (!choices) return;
+  const copy = shareCopy(trip, items, ticketsOf(trip), choices);
+  const link = await model.webLink(copy.trip, copy.items, copy.tickets);
+  if (!link) { toast("링크로 만들 일정이 없어요"); return; }
   showDialog("웹 링크로 공유", `
     <p class="meta">${escape(trip.title)} · 일정 ${link.itemCount}건 · ${link.dayCount}일 · 링크 ${link.length}자</p>
-    ${link.tooLong ? `<p class="meta" style="color:var(--error)">링크가 8,000자보다 깁니다. 일부 메신저가 자를 수 있습니다.</p>` : ""}
+    ${link.tooLong ? `<p class="meta" style="color:var(--error)">링크가 8,000자보다 길어요. 일부 메신저에서는 링크가 잘릴 수 있어요.</p>` : ""}
     <textarea class="link-box" readonly rows="3">${escape(link.url)}</textarea>
     <div class="manage-actions">
       <button type="button" class="button--primary" data-action="copy" data-copy="${escape(link.url)}">링크 복사</button>
@@ -1024,7 +1189,7 @@ function mateMarkMealFlight() {
   setItems(trip, next);
   mateSelectedFor = "";
   renderMatesPanel(trip);
-  toast(count > 0 ? "식사·카페·항공 " + count + "건을 '함께'로 표시했습니다" : "새로 표시할 식사·항공 일정이 없습니다");
+  toast(count > 0 ? "식사·카페·항공 " + count + "건을 '함께'로 표시했어요" : "새로 표시할 식사·항공 일정이 없어요");
 }
 function mateUnshareAll() {
   const trip = activeTrip();
@@ -1032,7 +1197,7 @@ function mateUnshareAll() {
   setItems(trip, itemsOf(trip).map(item => ({ ...item, together: false, togetherMates: [] })));
   mateSelectedFor = "";
   renderMatesPanel(trip);
-  toast(count > 0 ? "'함께' 표시 " + count + "건을 모두 껐습니다" : "'함께' 표시가 없습니다");
+  toast(count > 0 ? "'함께' 표시 " + count + "건을 모두 해제했어요" : "'함께' 표시가 없어요");
 }
 
 async function makeMateShortLink() {
@@ -1041,9 +1206,12 @@ async function makeMateShortLink() {
   if (!mate) { toast("이름을 입력해 주세요."); return; }
   if (!state.mates.includes(mate)) { state.mates.push(mate); save(); }
   const shared = model.shareableItems(itemsOf(trip), mate, mateSelected);
-  if (!shared.length) { toast("보낼 일정이 없습니다. 함께할 일정을 한 개 이상 체크해 주세요."); return; }
+  if (!shared.length) { toast("보낼 일정이 없어요. 함께할 일정을 하나 이상 선택해 주세요."); return; }
+  const choices = await askShareChoices(shared.length, { mateNames: true });
+  if (!choices) return;
   const title = trip.title + " · " + mate + " 함께";
-  const doc = viewerDoc(trip, shared, ticketsOf(trip).filter(t => t.type === "flight"), title);
+  const copy = shareCopy(trip, shared, ticketsOf(trip).filter(t => t.type === "flight"), choices);
+  const doc = viewerDoc(copy.trip, copy.items, copy.tickets, title);
   try {
     const short = await uploadShared(title, doc);
     setShareLinkId(trip, mate, short.id);
@@ -1056,14 +1224,14 @@ async function makeMateShortLink() {
       </div>`);
     loadMateReactions(mate);
   } catch (error) {
-    toast(error.message || "짧은 링크를 만들지 못했습니다");
+    toast(error.message || "짧은 링크를 만들지 못했어요");
   }
 }
 
 function itemLabelFor(itemId) {
   const trip = activeTrip();
   const item = trip ? itemsOf(trip).find(i => i.id === itemId) : null;
-  return item ? ["D" + item.day, item.time, item.title].filter(Boolean).join(" ") : itemId;
+  return item ? [item.day + "일차", item.time, item.title].filter(Boolean).join(" ") : itemId;
 }
 async function loadMateReactions(mate, announce) {
   const trip = activeTrip();
@@ -1093,9 +1261,9 @@ function reactionsHtml(mate) {
     (r.memo ? " — \"" + escape(r.memo) + "\"" : "")).join("<br>");
   return `<div class="mate-reactions">
     <div class="mate-reactions-head">
-      <span class="kicker accent">친구 반응</span>
+      <span class="kicker accent">일행 반응</span>
       ${cache.list && cache.list.length ? `<span class="num-caption">${cache.list.length}개</span>` : ""}
-      <button type="button" class="text-button" data-action="mate-reactions" data-mate="${escape(mate)}">${cache.loading ? "불러오는 중…" : "새로고침"}</button>
+      <button type="button" class="text-button" data-action="mate-reactions" data-mate="${escape(mate)}">${cache.loading ? "불러오는 중…" : "새로 고침"}</button>
     </div>
     <p class="mate-reaction-line">${line}</p>
   </div>`;
@@ -1131,12 +1299,12 @@ function buildBackup(trip) {
   };
 }
 function backupSummary(parsed) {
-  return ["일정 " + parsed.items.length, "티켓 " + parsed.tickets.length, "위시 " + parsed.wishlist.length, "장부 " + parsed.duty.length, "체크 " + parsed.checked.length].join(" · ");
+  return ["일정 " + parsed.items.length, "티켓·예약 " + parsed.tickets.length, "살 것 " + parsed.wishlist.length, "지출 내역 " + parsed.duty.length, "체크 " + parsed.checked.length].join(" · ");
 }
 function parseBackup(raw) {
   let root;
-  try { root = JSON.parse(raw); } catch { throw new Error("백업 파일을 읽을 수 없습니다."); }
-  if (!root || typeof root !== "object") throw new Error("백업 파일을 읽을 수 없습니다.");
+  try { root = JSON.parse(raw); } catch { throw new Error("백업 파일을 읽을 수 없어요."); }
+  if (!root || typeof root !== "object") throw new Error("백업 파일을 읽을 수 없어요.");
   if (!String(root.schema || "").startsWith("xo-trip-backup/")) throw new Error("XO Trip 백업 파일이 아닙니다.");
   const tripObj = root.trip || {};
   const schedule = root.schedule || {};
@@ -1182,7 +1350,7 @@ function applyBackup(parsed) {
   save();
   render();
   renderManagerSheet();
-  toast("복원했습니다 · 일정 " + parsed.items.length + "건");
+  toast("복원했어요 · 일정 " + parsed.items.length + "건");
 }
 function saveBackupFile() {
   const trip = activeTrip();
@@ -1198,7 +1366,7 @@ function confirmRestoreBackup(parsed) {
     <p class="meta">${escape(backupSummary(parsed))}</p>
     ${parsed.exportedAt ? `<p class="meta">${escape(parsed.exportedAt.replace("T", " ").slice(0, 16))} 저장</p>` : ""}
     ${other ? `<p class="meta" style="color:var(--error)">다른 여행의 백업입니다. 지금 열린 '${escape(trip.title)}'에 덮어씁니다.</p>` : ""}
-    <p class="meta">이 여행의 일정·티켓·쇼핑·장부·환율·체크 상태가 통째로 바뀌고, 되돌릴 수 없습니다.</p>
+    <p class="meta">이 여행의 일정, 티켓·예약, 살 것, 지출 내역, 환율, 체크 상태가 모두 바뀌어요. 복원한 뒤에는 되돌릴 수 없어요.</p>
     <div class="manage-actions">
       <button type="button" class="button--primary" data-action="backup-restore-confirm">복원</button>
       <button type="button" class="text-button" data-action="dialog-close">취소</button>
@@ -1232,8 +1400,8 @@ async function decodeShareLink(payloadStr) {
 }
 function offerIncomingTrip(obj) {
   let trip;
-  try { trip = model.parseTrip(obj); } catch { toast("공유 일정을 읽지 못했습니다"); return; }
-  if (!trip.items.length) { toast("일정이 없는 여행입니다"); return; }
+  try { trip = model.parseTrip(obj); } catch { toast("공유 일정을 읽지 못했어요"); return; }
+  if (!trip.items.length) { toast("이 여행에 저장된 일정이 없어요"); return; }
   pendingImportRaw = obj;
   showDialog("이 여행 추가", `
     <p class="dialog-trip-title">${escape(trip.title)}</p>
@@ -1259,7 +1427,7 @@ async function handleIncomingLink() {
       offerIncomingTrip(payload);
     }
   } catch (error) {
-    toast(error.message || "공유 링크를 읽지 못했습니다");
+    toast(error.message || "공유 링크를 읽지 못했어요");
   }
 }
 
@@ -1281,13 +1449,13 @@ function currentJsonText() {
 }
 
 function sendToAi(text, what) {
-  if (!copyToClipboard(text)) { toast("복사하지 못했습니다"); return; }
+  if (!copyToClipboard(text)) { toast("복사하지 못했어요"); return; }
   const target = currentAiTarget();
   if (target.url) {
     openExternal(target.url);
-    toast(`${what} 복사했습니다 · ${target.label}에 붙여넣으세요`);
+    toast(`${what} 복사했어요 · ${target.label}에 붙여넣으세요`);
   } else {
-    toast(`${what} 복사했습니다 · 쓰는 AI 채팅에 붙여넣으세요`);
+    toast(`${what} 복사했어요 · 쓰는 AI 채팅에 붙여넣으세요`);
   }
 }
 
@@ -1305,13 +1473,13 @@ function undoAvailable() {
 function restoreUndo() {
   try {
     const u = JSON.parse(localStorage.getItem(UNDO_KEY) || "null");
-    if (!u || !state.trips[u.tripId] || !u.snapshot) { toast("되돌릴 일정이 없습니다"); return; }
+    if (!u || !state.trips[u.tripId] || !u.snapshot) { toast("되돌릴 일정이 없어요"); return; }
     if (!saveTripObject(u.tripId, u.snapshot, { clearAll: false })) return;
     localStorage.removeItem(UNDO_KEY);
     render();
     renderManagerSheet();
-    toast(`덮어쓰기 전 일정 ${model.parseTrip(u.snapshot).items.length}건으로 되돌렸습니다`);
-  } catch { toast("되돌릴 일정이 없습니다"); }
+    toast(`덮어쓰기 전 일정 ${model.parseTrip(u.snapshot).items.length}건으로 되돌렸어요`);
+  } catch { toast("되돌릴 일정이 없어요"); }
 }
 
 function isAiPrompt(raw) {
@@ -1331,7 +1499,7 @@ function applyAiEdit(data, trip) {
   saveUndo(current, snapshot);
   render();
   renderManagerSheet();
-  toast(`일정 ${trip.items.length}건으로 덮어썼습니다 · 바로 아래에서 되돌릴 수 있습니다`);
+  toast(`일정 ${trip.items.length}건으로 바꿨어요. 바로 아래에서 되돌릴 수 있어요.`);
   return true;
 }
 
@@ -1340,23 +1508,36 @@ async function makeMateLink() {
   const mate = $("#mate-name")?.value.trim() || "";
   if (!mate) { toast("이름을 입력해 주세요."); return; }
   if (!state.mates.includes(mate)) { state.mates.push(mate); save(); }
-  const result = await model.mateLink(trip, itemsOf(trip), ticketsOf(trip), mate, mateSelected);
-  if (!result) { toast("보낼 일정이 없습니다. 함께할 일정을 한 개 이상 체크해 주세요."); return; }
-  if (result.tooLong) toast("링크가 8,000자보다 깁니다. 일정 파일 내보내기를 사용하세요.");
+  const shared = model.shareableItems(itemsOf(trip), mate, mateSelected);
+  if (!shared.length) { toast("보낼 일정이 없어요. 함께할 일정을 하나 이상 선택해 주세요."); return; }
+  const choices = await askShareChoices(shared.length, { mateNames: true });
+  if (!choices) return;
+  const copy = shareCopy(trip, shared, ticketsOf(trip), choices);
+  const ids = new Set(copy.items.map(item => item.id));
+  const result = await model.mateLink(copy.trip, copy.items, copy.tickets, mate, ids);
+  if (!result) { toast("보낼 일정이 없어요. 함께할 일정을 하나 이상 선택해 주세요."); return; }
+  if (result.tooLong) toast("링크가 8,000자보다 길어요. 일정 파일 내보내기를 사용하세요.");
   currentMate = mate;
-  showDialog("공유 링크", `<p class="meta">${escape(result.title)} · 일정 ${result.itemCount}건 · ${result.dayCount}일차</p>
+  showDialog("일정 보기 링크", `<p class="meta">${escape(result.title)} · 일정 ${result.itemCount}건 · ${result.dayCount}일차</p>
     <textarea class="link-box" readonly rows="3">${escape(result.url)}</textarea>
     <div class="manage-actions">
       <button type="button" class="button--primary" data-action="copy" data-copy="${escape(result.url)}">링크 복사</button>
       ${navigator.share ? `<button type="button" class="button--outline" data-action="share-link" data-url="${escape(result.url)}">공유</button>` : ""}</div>`);
 }
-function exportMateJson() {
+async function exportMateJson() {
   const trip = activeTrip();
   const mate = $("#mate-name")?.value.trim() || "";
   if (!mate) { toast("이름을 입력해 주세요."); return; }
   if (!state.mates.includes(mate)) { state.mates.push(mate); save(); }
-  const json = model.mateJson(trip, itemsOf(trip), ticketsOf(trip), mate, mateSelected);
-  if (!json) { toast("보낼 일정이 없습니다. 함께할 일정을 한 개 이상 체크해 주세요."); return; }
+  const shared = model.shareableItems(itemsOf(trip), mate, mateSelected);
+  if (!shared.length) { toast("보낼 일정이 없어요. 함께할 일정을 하나 이상 선택해 주세요."); return; }
+  const choices = await askShareChoices(shared.length, { mateNames: true });
+  if (!choices) return;
+  const copy = shareCopy(trip, shared, ticketsOf(trip), choices);
+  const ids = new Set(copy.items.map(item => item.id));
+  const json = model.mateJson(copy.trip, copy.items, copy.tickets, mate, ids);
+  if (!json) { toast("보낼 일정이 없어요. 함께할 일정을 하나 이상 선택해 주세요."); return; }
+  if (!choices.mateNames) delete json.sharedWith;
   download(`xo-trip-mate-${fileSafe(mate)}.json`, JSON.stringify(json, null, 2));
 }
 
@@ -1367,17 +1548,32 @@ function handleSubmit(kind, form) {
   if (kind === "trip") {
     const v = new FormData(form);
     const place = v.get("place").trim();
+    const startDate = String(v.get("startDate") || "");
+    const endDate = String(v.get("endDate") || "");
+    // 도착일이 출발일보다 앞서면 만들지 않고, 창을 열어 둔 채 날짜 아래에 빨간 안내를 띄운다.
+    if (endDate && startDate && endDate < startDate) {
+      const err = form.querySelector("[data-trip-error]");
+      if (err) err.hidden = false;
+      form.querySelector("[name=endDate]")?.focus();
+      return;
+    }
     const auto = destinationOf(place) || {};
     const created = model.newTrip({
       title: v.get("title").trim(), place,
-      startDate: v.get("startDate"), endDate: v.get("endDate"),
+      startDate, endDate,
       currency: v.get("currency").trim() || auto.currency || "",
       timezone: v.get("timezone").trim() || auto.timezone || "",
       languageCode: (v.get("languageCode") || "").trim() || auto.languageCode || "",
     });
+    // 인원은 1~20명으로 맞추고, 누구와는 고르지 않으면 빈 값으로 둔다.
+    const rawSize = Number(v.get("partySize"));
+    const size = Number.isFinite(rawSize) && rawSize > 0 ? Math.min(20, Math.max(1, Math.round(rawSize))) : 2;
+    created.party = { size, with: String(v.get("partyWith") || "").trim() };
     if (!saveTripObject(created.id, created)) return;
+    closeSheet({ skipHistoryBack: true });
     closeDialog();
     navigate("schedule");
+    toast("여행을 만들었어요");
     return;
   }
   if (kind === "item") {
@@ -1407,6 +1603,7 @@ function handleSubmit(kind, form) {
     day = targetDay;
     editing = false;
     closeDialog(); render();
+    toast(existing ? "저장했어요" : "일정을 추가했어요");
     return;
   }
   if (kind === "wish") {
@@ -1486,8 +1683,9 @@ document.addEventListener("click", async event => {
     case "received-trip": aiWizard.received(); break;
     case "sheet-close": closeSheet(); break;
     case "dialog-close": closeDialog(); break;
+    case "share-confirm": sharePreviewSettle?.(); break;
     case "open-trip": selectTrip(btn.dataset.id); break;
-    case "pick-trip": selectTrip(btn.dataset.id); closeSheet(); break;
+    case "pick-trip": closeSheet({ skipHistoryBack: true }); selectTrip(btn.dataset.id); break;
     case "delete-trip": deleteTrip(btn.dataset.id); break;
     case "delete-trip-confirm": deleteTripConfirmed(btn.dataset.id); break;
     case "manager-toggle": {
@@ -1525,6 +1723,7 @@ document.addEventListener("click", async event => {
     case "wish-buy": { const w = trip ? wishOf(trip).find(x => x.id === btn.dataset.id) : null; if (w) openPurchase(w); break; }
     case "wish-delete": deleteWish(btn.dataset.id); break;
     case "wish-store": { const input = $("[name=shop]"); if (input) { input.value = btn.dataset.store; input.focus(); } break; }
+    case "rate-set": if (typeof xoRateSet === "function") xoRateSet(Number(btn.dataset.value)); break;
     case "duty-new": openDutyEditor(null); break;
     case "duty-edit": { const d = trip ? dutyOf(trip).find(x => x.id === btn.dataset.id) : null; if (d) openDutyEditor(d); break; }
     case "duty-delete": deleteDuty(btn.dataset.id); break;
@@ -1574,7 +1773,7 @@ document.addEventListener("change", async event => {
       const raw = JSON.parse(await file.text());
       importTripObject(raw);
     } catch (error) {
-      toast(error instanceof SyntaxError ? "일정 파일을 읽을 수 없습니다." : error.message);
+      toast(error instanceof SyntaxError ? "일정 파일을 읽을 수 없어요." : error.message);
     } finally {
       control.value = "";
     }
@@ -1590,7 +1789,7 @@ document.addEventListener("change", async event => {
       const parsed = parseBackup(await file.text());
       confirmRestoreBackup(parsed);
     } catch (error) {
-      toast(error instanceof SyntaxError ? "백업 파일을 읽을 수 없습니다." : error.message);
+      toast(error instanceof SyntaxError ? "백업 파일을 읽을 수 없어요." : error.message);
     } finally {
       control.value = "";
     }
@@ -1599,6 +1798,10 @@ document.addEventListener("change", async event => {
 
 document.addEventListener("input", event => {
   const control = event.target;
+  const inputAction = control.dataset.inputAction;
+  if (inputAction === "rate-calc" && typeof xoRateCalc === "function") xoRateCalc();
+  if (inputAction === "rate-save" && typeof xoRateSave === "function") xoRateSave();
+  if (inputAction === "purchase-preview" && typeof xoPurchasePreview === "function") xoPurchasePreview(control);
   if (control.matches("[data-help-query]")) {
     helpQuery = control.value;
     const list = $(".help-list");
@@ -1617,7 +1820,7 @@ document.addEventListener("input", event => {
           .map(i => i.id));
         mateSelectedFor = mate;
       }
-      picker.innerHTML = mate ? matePickerHtml(trip, mate) : `<p class="meta">이름을 입력하거나 고르면 함께할 일정을 고를 수 있습니다.</p>`;
+      picker.innerHTML = mate ? matePickerHtml(trip, mate) : `<p class="meta">일행 이름을 입력하거나 고르면 함께할 일정을 선택할 수 있어요.</p>`;
     }
   }
 });
@@ -1638,14 +1841,42 @@ $("#sheet").addEventListener("close", () => {
   currentMate = ""; mateSelected = new Set(); mateSelectedFor = "";
   managerPanel = "";
 });
+// Esc 로 닫을 때도 뒤로 가기 칸을 함께 정리한다.
+$("#sheet").addEventListener("cancel", event => {
+  event.preventDefault();
+  closeSheet();
+});
+// 시트가 열린 채로 뒤로 가기를 누르면 화면(경로)은 그대로 두고 시트만 닫는다.
+window.addEventListener("popstate", () => {
+  if ($("#sheet").open) closeSheet({ fromHistory: true });
+});
 window.addEventListener("hashchange", () => {
   closeSheet();
   render();
   window.scrollTo(0, 0);
 });
 
+// 다른 탭·창(설치한 앱 포함)이 같은 저장소를 바꾸면 이 탭 상태를 다시 읽는다.
+window.addEventListener("storage", event => {
+  if (event.key !== STORAGE_KEY) return;
+  state = normalizeState(readState());
+  closeSheet({ fromHistory: true, skipHistoryBack: true });
+  render();
+});
+
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
-  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js")
+      .then(() => navigator.serviceWorker.ready)
+      .then(() => {
+        try {
+          if (localStorage.getItem("xo-offline-ready")) return;
+          localStorage.setItem("xo-offline-ready", "1");
+        } catch { return; }
+        toast("오프라인에서도 열 수 있게 준비됐어요");
+      })
+      .catch(() => {});
+  });
 }
 
 render();

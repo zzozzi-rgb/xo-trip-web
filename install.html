@@ -4,9 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="안드로이드와 아이폰에 XO Trip을 설치하고 여행 기록을 백업하는 방법을 확인하세요.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://open.er-api.com https://*.supabase.co wss://*.supabase.co; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>XO Trip 설치 안내</title>
   <link rel="icon" type="image/png" href="icon.png">
   <link rel="stylesheet" href="style.css">
+  <script defer src="install.js"></script>
   <style>
     .install-page {
       --install-muted: var(--on-surface-variant);
@@ -122,6 +125,15 @@
 
     .install-guide { display: grid; gap: 1.15rem; }
     .install-instructions { min-width: 0; padding: clamp(1rem, 3vw, 1.75rem); }
+
+    .install-android {
+      padding: 0 clamp(1rem, 3vw, 1.75rem);
+      border: 1px solid var(--outline-variant);
+      border-radius: var(--radius-md);
+      background: var(--surface);
+    }
+    .install-android > summary { padding-block: .85rem; cursor: pointer; font-weight: 700; }
+    .install-android-notice { padding-block: .4rem 1rem; color: var(--install-muted); }
 
     .install-steps {
       display: grid;
@@ -259,13 +271,13 @@
         </li>
         <li class="install-feature">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="7" r="3"/><path d="M2 20v-2a6 6 0 0 1 12 0v2zM16 4a3 3 0 0 1 0 6m0 3a6 6 0 0 1 6 6v1h-5"/></svg>
-          <h3>같이 가는 사람</h3>
-          <p>친구와 일정을 함께 고치거나(로그인), 함께하는 일정만 골라 링크로 보여 줘요(로그인 없이).</p>
+          <h3>일행</h3>
+          <p>로그인하면 일행과 일정을 함께 편집할 수 있어요. 일정 보기 링크는 로그인 없이 만들 수 있어요.</p>
         </li>
         <li class="install-feature">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4zM15 7v2m0 2v2m0 2v2"/></svg>
           <h3>티켓·예약 보관</h3>
-          <p>보딩패스와 예약번호, 바우처를 챙겨 두고 필요할 때 바로 열어요.</p>
+          <p>탑승권과 예약 번호, 바우처를 챙겨 두고 필요할 때 바로 열어요.</p>
         </li>
         <li class="install-feature">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h13a3 3 0 0 1 3 3v8H9l-5 4zM8 8h8m-8 3h5"/></svg>
@@ -275,76 +287,80 @@
         <li class="install-feature">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14v12H5zM4 4h16v4H4zm5 9h6m-3-2v5"/></svg>
           <h3>쇼핑과 환율</h3>
-          <p>살 것 목록과 쓴 돈을 원화로 봐요. 환율은 자동으로 받아요.</p>
+          <p>살 것과 지출 내역을 원화로 볼 수 있어요. 환율은 자동으로 받아요.</p>
         </li>
       </ul>
-      <p class="install-feature-note">일정은 내 폰에 저장되고 인터넷이 끊겨도 열려요. 로그인은 친구와 함께 고칠 때만 필요해요. 처음이라면 AI에게 맡기기로 여행지와 날짜만 넣어 시작해 보세요. (안드로이드 앱에는 둘러볼 샘플 여행도 있어요.)</p>
+      <p class="install-feature-note">일정은 내 폰에 저장되고 인터넷이 끊겨도 열려요. 일행과 함께 편집하려면 로그인해 주세요. 처음이라면 AI에게 맡기기로 여행지와 날짜만 넣어 시작해 보세요. (안드로이드 앱에는 둘러볼 샘플 여행도 있어요.)</p>
     </section>
 
-    <section class="install-section install-guide" id="android" aria-labelledby="install-android-title">
-      <header>
-        <h2 class="install-heading" id="install-android-title">갤럭시에 앱 설치</h2>
-        <p class="install-subtitle">삼성 갤럭시 기준 · 처음 한 번만 설정이 필요해요</p>
-      </header>
-      <div class="install-instructions">
-        <a class="install-action install-download" href="XOTrip.apk" download>XOTrip.apk 받기 (32MB)</a>
-        <ol class="install-steps">
-          <li>
-            <h3>앱 받기</h3>
-            <p>위 <kbd>XOTrip.apk 받기</kbd>를 누르세요. 크롬이 “이 파일은 유해할 수 있습니다”라고 물으면 <kbd>무시하고 다운로드</kbd>(또는 <kbd>다운로드</kbd>)를 누르세요. 우리가 만든 테스트용 앱이라 나오는 안내예요.</p>
-          </li>
-          <li>
-            <h3>받은 파일 열기</h3>
-            <p>다운로드가 끝나면 화면 아래의 <kbd>열기</kbd>를 누르세요. 놓쳤다면 화면 위에서 아래로 쓸어내려 다운로드 알림을 누르거나, <kbd>내 파일</kbd> 앱 → <kbd>다운로드</kbd>에서 <strong>XOTrip.apk</strong>를 누르세요.</p>
-          </li>
-          <li>
-            <h3>설치 허용 켜기 (처음 한 번)</h3>
-            <p>“보안을 위해 이 출처의 알 수 없는 앱은 설치할 수 없습니다”가 나오면 <kbd>설정</kbd>을 누르고 <kbd>이 출처 허용</kbd>을 켠 뒤, 뒤로 가기를 누르세요.</p>
-            <details class="install-details">
-              <summary>설정 화면이 안 뜨면 직접 켜기</summary>
-              <p><kbd>설정</kbd> → <kbd>애플리케이션</kbd> → 오른쪽 위 <kbd>⋮</kbd> → <kbd>특별한 접근</kbd> → <kbd>출처를 알 수 없는 앱 설치</kbd> → 파일을 연 앱(<kbd>Chrome</kbd> 또는 <kbd>내 파일</kbd>) → <kbd>허용</kbd> 켜기</p>
-              <p>또는 <kbd>설정</kbd> → <kbd>보안 및 개인정보 보호</kbd> → <kbd>기타 보안 설정</kbd> → <kbd>출처를 알 수 없는 앱 설치</kbd>에서도 같은 화면이 나와요. 설정 맨 위 검색창에 “알 수 없는 앱”을 쳐도 돼요.</p>
-            </details>
-            <details class="install-details">
-              <summary>“자동 차단” 때문에 설치할 수 없다고 나오면</summary>
-              <p>최근 갤럭시에는 바깥 앱 설치를 막는 <strong>자동 차단</strong>이 있어요. <kbd>설정</kbd> → <kbd>보안 및 개인정보 보호</kbd> → <kbd>자동 차단</kbd>을 잠시 끄고 설치한 뒤, 끝나면 다시 켜세요.</p>
-            </details>
-          </li>
-          <li>
-            <h3>설치하기</h3>
-            <p><kbd>설치</kbd>를 누르세요. Play 프로텍트가 “인식할 수 없는 앱” 또는 “안전하지 않은 앱이 차단됨”이라고 하면 <kbd>세부정보 더보기</kbd> → <kbd>무시하고 설치</kbd>를 누르세요. “앱을 검사하도록 보낼까요?”는 어느 쪽을 눌러도 괜찮아요.</p>
-          </li>
-          <li>
-            <h3>열기</h3>
-            <p><kbd>열기</kbd>를 누르면 끝. 앱스 화면에 XO Trip 아이콘이 생겨요.</p>
-          </li>
-          <li>
-            <h3>다시 잠그기 (선택)</h3>
-            <p>설치가 끝나면 3번에서 켠 <kbd>이 출처 허용</kbd>을 다시 꺼도 앱은 그대로 써요.</p>
-          </li>
-        </ol>
-        <div class="install-notes">
-          <aside class="install-note">
-            <h3>업데이트할 때</h3>
-            <p>이 페이지에서 새 파일을 받아 같은 방법으로 설치하세요. 일정은 그대로 남아요.</p>
-          </aside>
-          <aside class="install-note">
-            <h3>설치가 안 될 때</h3>
-            <p>“앱이 설치되지 않았습니다”가 나오면 저장 공간을 확인하고 파일을 다시 받아 보세요. 안드로이드 8.0 이상, 64비트 폰에서 설치돼요(2017년 이후 갤럭시는 대부분 돼요). 그래도 안 되면 화면을 캡처해 보내 주시고, 그동안은 <a class="install-link" href="./">웹앱</a>으로 쓰세요.</p>
-          </aside>
+    <details class="install-section install-android" id="android">
+      <summary>갤럭시 앱 설치하기 (선택 · 보안 설정 필요)</summary>
+      <p class="install-android-notice">앱을 설치할 때 기기에 보안 안내가 나올 수 있어요. 보안 설정을 바꾸기 부담되면 웹으로 이용해도 돼요.</p>
+      <div class="install-guide">
+        <header>
+          <h2 class="install-heading" id="install-android-title">갤럭시에 앱 설치</h2>
+          <p class="install-subtitle">삼성 갤럭시 기준 · 처음 한 번만 설정이 필요해요</p>
+        </header>
+        <div class="install-instructions">
+          <a class="install-action install-download" href="XOTrip.apk" download>XOTrip.apk 받기 (32MB)</a>
+          <ol class="install-steps">
+            <li>
+              <h3>앱 받기</h3>
+              <p>위 <kbd>XOTrip.apk 받기</kbd>를 누르세요. 크롬이 “이 파일은 유해할 수 있습니다”라고 물으면 <kbd>무시하고 다운로드</kbd>(또는 <kbd>다운로드</kbd>)를 누르세요. 우리가 만든 테스트용 앱이라 나오는 안내예요.</p>
+            </li>
+            <li>
+              <h3>받은 파일 열기</h3>
+              <p>다운로드가 끝나면 화면 아래의 <kbd>열기</kbd>를 누르세요. 놓쳤다면 화면 위에서 아래로 쓸어내려 다운로드 알림을 누르거나, <kbd>내 파일</kbd> 앱 → <kbd>다운로드</kbd>에서 <strong>XOTrip.apk</strong>를 누르세요.</p>
+            </li>
+            <li>
+              <h3>설치 허용 켜기 (처음 한 번)</h3>
+              <p>“보안을 위해 이 출처의 알 수 없는 앱은 설치할 수 없습니다”가 나오면 <kbd>설정</kbd>을 누르고 <kbd>이 출처 허용</kbd>을 켠 뒤, 뒤로 가기를 누르세요.</p>
+              <details class="install-details">
+                <summary>설정 화면이 안 뜨면 직접 켜기</summary>
+                <p><kbd>설정</kbd> → <kbd>애플리케이션</kbd> → 오른쪽 위 <kbd>⋮</kbd> → <kbd>특별한 접근</kbd> → <kbd>출처를 알 수 없는 앱 설치</kbd> → 파일을 연 앱(<kbd>Chrome</kbd> 또는 <kbd>내 파일</kbd>) → <kbd>허용</kbd> 켜기</p>
+                <p>또는 <kbd>설정</kbd> → <kbd>보안 및 개인정보 보호</kbd> → <kbd>기타 보안 설정</kbd> → <kbd>출처를 알 수 없는 앱 설치</kbd>에서도 같은 화면이 나와요. 설정 맨 위 검색창에 “알 수 없는 앱”을 쳐도 돼요.</p>
+              </details>
+              <details class="install-details">
+                <summary>“자동 차단” 때문에 설치할 수 없다고 나오면</summary>
+                <p>최근 갤럭시에는 바깥 앱 설치를 막는 <strong>자동 차단</strong>이 있어요. <kbd>설정</kbd> → <kbd>보안 및 개인정보 보호</kbd> → <kbd>자동 차단</kbd>을 잠시 끄고 설치한 뒤, 끝나면 다시 켜세요.</p>
+              </details>
+            </li>
+            <li>
+              <h3>설치하기</h3>
+              <p><kbd>설치</kbd>를 누르세요. Play 프로텍트가 “인식할 수 없는 앱” 또는 “안전하지 않은 앱이 차단됨”이라고 하면 <kbd>세부정보 더보기</kbd> → <kbd>무시하고 설치</kbd>를 누르세요. “앱을 검사하도록 보낼까요?”는 어느 쪽을 눌러도 괜찮아요.</p>
+            </li>
+            <li>
+              <h3>열기</h3>
+              <p><kbd>열기</kbd>를 누르면 끝. 앱스 화면에 XO Trip 아이콘이 생겨요.</p>
+            </li>
+            <li>
+              <h3>다시 잠그기 (선택)</h3>
+              <p>설치가 끝나면 3번에서 켠 <kbd>이 출처 허용</kbd>을 다시 꺼도 앱은 그대로 써요.</p>
+            </li>
+          </ol>
+          <div class="install-notes">
+            <aside class="install-note">
+              <h3>업데이트할 때</h3>
+              <p>이 페이지에서 새 파일을 받아 같은 방법으로 설치하세요. 일정은 그대로 남아요.</p>
+            </aside>
+            <aside class="install-note">
+              <h3>설치가 안 될 때</h3>
+              <p>“앱이 설치되지 않았습니다”가 나오면 저장 공간을 확인하고 파일을 다시 받아 보세요. 안드로이드 8.0 이상, 64비트 폰에서 설치돼요(2017년 이후 갤럭시는 대부분 돼요). 그래도 안 되면 화면을 캡처해 보내 주시고, 그동안은 <a class="install-link" href="./">웹앱</a>으로 쓰세요.</p>
+            </aside>
+          </div>
         </div>
       </div>
-    </section>
+    </details>
 
     <section class="install-section install-guide" id="together" aria-labelledby="install-together-title">
       <header>
-        <h2 class="install-heading" id="install-together-title">친구와 같이 쓰기</h2>
+        <h2 class="install-heading" id="install-together-title">일행과 같이 쓰기</h2>
       </header>
       <div class="install-instructions">
         <ol class="install-steps">
-          <li><p>오른쪽 위 <kbd>≡</kbd> → <kbd>여행 관리</kbd> → <kbd>같이 가는 사람</kbd>을 여세요.</p></li>
-          <li><p><strong>같이 고치기</strong>: 간편 로그인(카카오·네이버·구글) 후 <kbd>이 여행 함께 편집 켜기</kbd>를 누르고, 초대 링크를 카톡으로 보내세요. 앱을 쓰는 친구는 <kbd>초대 코드로 참여</kbd>에 코드를 넣으면 돼요.</p></li>
-          <li><p><strong>일정만 보여 주기</strong>: 로그인 없이 이름을 넣고, 함께하는 일정만 골라 링크로 보내요.</p></li>
+          <li><p>오른쪽 위 <kbd>≡</kbd> → <kbd>여행 관리</kbd> → <kbd>일행</kbd>을 여세요.</p></li>
+          <li><p><strong>함께 편집</strong>에서 간편 로그인(카카오·네이버·구글)을 하세요. <kbd>함께 편집 켜기</kbd>를 누른 뒤 <kbd>일행 초대</kbd>에서 초대 링크를 보내세요. 초대받은 일행은 링크를 열거나 <kbd>초대 코드</kbd>를 입력하고 <kbd>코드로 참여</kbd>를 누르면 돼요.</p></li>
+          <li><p><strong>일정 보기 링크</strong>에서 일행 이름을 넣고 함께하는 일정을 고르세요. <kbd>보기 링크 만들기</kbd>를 눌러 링크를 보내세요. 링크를 만들거나 열 때는 로그인 없이 이용할 수 있어요.</p></li>
         </ol>
         <p class="install-note">테스트 기간에는 구글·네이버 로그인이 등록된 분만 돼요. 카카오 로그인은 누구나 돼요.</p>
       </div>

@@ -10,7 +10,7 @@ function explorePage(trip) {
   if (list.length) {
     parts.push(list.map(t => exploreTripRow(t, t.id === (trip && trip.id))).join(""));
   } else {
-    parts.push('<div class="empty-line">아직 만든 여행이 없습니다.</div>');
+    parts.push('<div class="empty-line">아직 만든 여행이 없어요.</div>');
   }
   return parts.join("");
 }

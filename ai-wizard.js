@@ -64,12 +64,81 @@ const aiWizard = (() => {
     return Number.isFinite(nights) && nights >= 0 ? nights : null;
   }
   function duration(nights) { return nights === null ? "" : nights ? `${nights}박 ${nights + 1}일` : "당일"; }
+  function monthDay(date) {
+    const [, month, day] = String(date).split("-").map(Number);
+    return `${month}/${day}`;
+  }
+  function shortDates(start, end) {
+    const valid = value => /^\d{4}-\d{2}-\d{2}$/.test(value || "");
+    if (!valid(start)) return valid(end) ? monthDay(end) : "";
+    if (!valid(end)) return monthDay(start);
+    const [sy, sm, sd] = start.split("-").map(Number);
+    const [ey, em, ed] = end.split("-").map(Number);
+    return `${sm}/${sd}~${sy === ey && sm === em ? ed : `${em}/${ed}`}`;
+  }
   function nights() { return draft.undecided ? (draft.nights ?? 1) : nightsBetween(draft.start, draft.end); }
   function people() { return draft.people ?? companionPeople.get(draft.companion) ?? null; }
   function travelers() {
     const ages = draft.companion === family && clean(draft.ages);
     const count = people();
     return joined([draft.companion, count && `${count}명`, ages && `아이 ${ages}세`]);
+  }
+
+  // ---- 현재 여행과 지난 입력 비교 -------------------------------------------
+  let restoreOffer = false;
+  let restoreSettledFor = "";
+
+  function draftFilled() {
+    return Object.values(draft).some(value =>
+      Array.isArray(value) ? value.length : value !== "" && value !== false && value != null);
+  }
+  function currentTripInfo() {
+    if (typeof activeTrip !== "function") return null;
+    try {
+      const trip = activeTrip();
+      if (!trip) return null;
+      return { place: clean(trip.place), start: clean(trip.startDate), end: clean(trip.endDate) };
+    } catch { return null; }
+  }
+  function tripSignature(trip) { return trip ? [trip.place, trip.start, trip.end].join("|") : ""; }
+  function draftDiffers(trip) {
+    if (!trip) return false;
+    const place = clean(draft.place);
+    if (place && trip.place && place.toLowerCase() !== trip.place.toLowerCase()) return true;
+    if (draft.undecided || !(trip.start || trip.end)) return false;
+    const start = clean(draft.start);
+    const end = clean(draft.end);
+    return !!((start || end) && (start !== trip.start || end !== trip.end));
+  }
+  function seedDraft() {
+    restoreOffer = false;
+    const trip = currentTripInfo();
+    if (!trip) return;
+    if (!draftFilled()) {
+      if (!trip.place && !trip.start && !trip.end) return;
+      if (trip.place) draft.place = trip.place;
+      if (trip.start) draft.start = trip.start;
+      if (trip.end) draft.end = trip.end;
+      if (trip.start || trip.end) draft.undecided = false;
+      write(draftKey, draft);
+      return;
+    }
+    restoreOffer = draftDiffers(trip) && restoreSettledFor !== tripSignature(trip);
+  }
+  function restoreBanner() {
+    if (!restoreOffer) return "";
+    const summary = joined([clean(draft.place), draft.undecided ? "날짜 미정" : shortDates(draft.start, draft.end)]);
+    return `<div class="ai-restore" role="status" style="display:grid;gap:8px;padding:10px 12px;border:1px solid var(--outline-variant);border-radius:12px;background:var(--surface-container)">
+      <p style="margin:0;font-size:.875rem;line-height:1.5">지난번 입력을 불러왔어요${summary ? ` (${escape(summary)})` : ""}</p>
+      <div style="display:flex;gap:4px;flex-wrap:wrap">${button("keep-draft", "이어서 하기", "ai-outline")}${button("start-fresh", "새로 시작", "ai-text")}</div></div>`;
+  }
+  function formReady() {
+    if (!clean(draft.place)) return false;
+    return !!draft.undecided || (!!draft.start && !!draft.end && nights() !== null);
+  }
+  function syncSendHint() {
+    const hint = footer?.querySelector("#ai-send-hint");
+    if (hint) hint.hidden = formReady();
   }
 
   function answers() {
@@ -131,7 +200,7 @@ const aiWizard = (() => {
   }
 
   function formHtml() {
-    return `${section(0, `<p class="ai-handoff">여행 조건을 고르면 AI에 보낼 요청 문구를 만들어요. 받은 답을 붙여넣으면 XO Trip에 일정이 들어와요.</p>
+    return `${section(0, `${restoreBanner()}<p class="ai-handoff">여행 조건을 고르면 AI에 보낼 요청 문구를 만들어요. 받은 답을 붙여넣으면 XO Trip에 일정이 들어와요.</p>
         ${field("place", "어디로", { placeholder: "도쿄, 요코하마", required: true, error: "place" })}
         <p class="ai-error" id="ai-error-place" role="alert" hidden></p>
         <fieldset class="ai-question"><legend>언제 <small>필수</small></legend>
@@ -187,6 +256,7 @@ const aiWizard = (() => {
       <div class="ai-review-group"><div><h3>${groups[index]}</h3>
         <button type="button" class="ai-text" data-ai="edit" data-index="${index}" aria-label="${groups[index]} 수정">수정</button></div>
         <dl>${rows.map(([label, value]) => `<dt>${escape(label)}</dt><dd>${escape(value)}</dd>`).join("")}</dl></div>` : "").join("");
+    syncSendHint();
   }
 
   function validate(show = true) {
@@ -242,8 +312,8 @@ const aiWizard = (() => {
     footer.innerHTML = `<details class="ai-target"><summary>사용할 AI · ${target.label}${icon("chevron_down")}</summary>
       <div class="ai-target-list">${AI_TARGETS.map(t => `<button type="button" data-ai="target" data-key="${t.key}" aria-pressed="${t.key === target.key}">
         ${t.label}${t.key === target.key ? icon("check") : ""}</button>`).join("")}</div></details>
-      <p class="ai-handoff">여행지와 날짜를 입력하면 AI에 보낼 수 있어요. 날짜가 정해지지 않았다면 ‘아직 미정’을 선택하세요.</p>
-      <div class="ai-step-actions">${previous}${button("send", target.url ? `${target.label}로 보내기` : "프롬프트 복사하기", "ai-primary", target.url ? "open_in_new" : "content_copy")}</div>`;
+      <p class="ai-handoff" id="ai-send-hint"${formReady() ? " hidden" : ""}>여행지와 날짜를 입력하면 AI에 보낼 수 있어요. 날짜가 정해지지 않았다면 ‘아직 미정’을 선택하세요.</p>
+      <div class="ai-step-actions">${previous}${button("send", target.url ? `${target.label}로 보내기` : "요청 문구 복사하기", "ai-primary", target.url ? "open_in_new" : "content_copy")}</div>`;
   }
 
   function showForm(index = step) {
@@ -317,7 +387,10 @@ const aiWizard = (() => {
       wizard.showModal();
     }
     if (pending && index == null) showWaiting();
-    else showForm(index);
+    else {
+      seedDraft();
+      showForm(index);
+    }
     if (view !== "form" || step === 0) wizard.querySelector("#ai-wizard-title").focus({ preventScroll: true });
   }
 
@@ -390,7 +463,7 @@ const aiWizard = (() => {
   }
 
   function copyFallback(text, request) {
-    showSheet("프롬프트 복사하기", "", `<p>자동으로 복사하지 못했어요. 아래 내용을 길게 눌러 복사해 주세요.</p>
+    showSheet("요청 문구 복사하기", "", `<p>자동으로 복사하지 못했어요. 아래 내용을 길게 눌러 복사해 주세요.</p>
       <div class="ai-field"><label for="ai-manual-copy">복사할 내용</label>
       <textarea id="ai-manual-copy" rows="8" readonly>${escape(text)}</textarea></div>`,
       request ? button("copied", "복사했어요", "ai-primary") + button("sheet-close", "닫기") : button("sheet-close", "닫기"));
@@ -423,11 +496,11 @@ const aiWizard = (() => {
     setPending(request);
     const target = AI_TARGETS.find(t => t.key === request.target);
     const paste = target.url ? `${target.label}에 붙여넣고 보내세요.` : "사용할 AI에 붙여넣고 보내세요.";
-    const message = `프롬프트를 복사했어요. ${paste}`;
+    const message = `요청 문구를 복사했어요. ${paste}`;
     if (!read(introKey)) {
       showWaiting();
       write(introKey, true);
-      showSheet("프롬프트를 복사했어요", "", `<ol class="ai-instructions">
+      showSheet("요청 문구를 복사했어요", "", `<ol class="ai-instructions">
         <li>${paste}<br><span class="meta">${escape(aiLoginHint(request.target))}</span></li>
         <li>마음에 안 들면 그 AI와 계속 대화하며 고치세요. 예: “2일차는 쇼핑을 줄여 줘”, “아이와 가니까 더 여유롭게”.</li>
         <li>다 정해졌으면 AI에게 “${FINAL_ASK}”라고 보내세요. ${button("copy-final", "이 문구 복사", "ai-text", "content_copy")}</li>
@@ -542,7 +615,7 @@ const aiWizard = (() => {
       const scheduleTitle = document.querySelector("#content h2.day-title") || document.querySelector("#topbar-title");
       scheduleTitle.setAttribute("tabindex", "-1");
       scheduleTitle.focus({ preventScroll: true });
-      if (mode !== "new") { toast(`"${created.title}" 여행을 추가했습니다`); return; }
+      if (mode !== "new") { toast(`"${created.title}" 여행을 추가했어요`); return; }
       const dates = duration(nightsBetween(created.startDate, created.endDate));
       const message = created.place && dates ? `${created.place} ${dates}` : created.title;
       const banner = document.createElement("div");
@@ -646,6 +719,27 @@ const aiWizard = (() => {
         showSheet("입력한 답을 지울까요?", "", "", button("confirm-reset", "초기화", "ai-primary") + button("sheet-close", "취소"));
         return;
       case "send": send(); return;
+      case "keep-draft":
+        restoreOffer = false;
+        restoreSettledFor = tripSignature(currentTripInfo());
+        control.closest(".ai-restore")?.remove();
+        wizard.querySelector("#ai-section-0")?.focus({ preventScroll: true });
+        return;
+      case "start-fresh": {
+        const trip = currentTripInfo();
+        draft = {};
+        if (trip) {
+          if (trip.place) draft.place = trip.place;
+          if (trip.start) draft.start = trip.start;
+          if (trip.end) draft.end = trip.end;
+          if (trip.start || trip.end) draft.undecided = false;
+        }
+        restoreOffer = false;
+        restoreSettledFor = tripSignature(trip);
+        write(draftKey, draft);
+        showForm(0);
+        return;
+      }
       case "previous": goTo(step - 1); return;
       case "next":
         if (step !== 0 || validate()) goTo(step + 1);
@@ -665,7 +759,7 @@ const aiWizard = (() => {
         return;
       case "recopy":
         if (!pending) return;
-        if (await copy(pending.text)) showWaiting("프롬프트를 복사했어요.");
+        if (await copy(pending.text)) showWaiting("요청 문구를 복사했어요.");
         else copyFallback(pending.text);
         return;
       case "chip": toggleChip(control); break;

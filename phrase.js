@@ -101,17 +101,25 @@ function speakPhrase(text) {
   speechSynthesis.speak(utterance);
 }
 
+function phraseSpeakLabel(card) {
+  return `${card.title || "문장"} 소리로 읽기`;
+}
+
 // ---- 큰 회화 카드 (BigPhraseDialog.kt) ------------------------------------
 
 function openBigCard(card) {
   if (!card) return;
   currentCard = card;
+  const language = currentPhrasePack()?.code;
+  const localText = stripPhraseEmoji(card.japanese);
+  const length = [...localText].length;
+  const size = length <= 12 ? " short" : length <= 36 ? "" : " long";
   $("#bigcard-body").innerHTML = `
     ${card.title ? `<span class="eyebrow">${escape(card.title)}</span>` : ""}
-    <p class="big-jp">${escape(stripPhraseEmoji(card.japanese))}</p>
+    <p class="big-jp${size}"${language ? ` lang="${escape(language)}"` : ""}>${escape(localText)}</p>
     ${card.reading ? `<p class="big-reading">${escape(card.reading)}</p>` : ""}
     ${card.korean ? `<p class="big-kr">${escape(card.korean)}</p>` : ""}
-    ${"speechSynthesis" in window ? `<button type="button" class="bigcard-speak" data-action="speak">${icon("volume_up")}소리로 읽기</button>` : ""}
+    ${"speechSynthesis" in window ? `<button type="button" class="bigcard-speak" data-action="speak" aria-label="${escape(phraseSpeakLabel(card))}">${icon("volume_up")}소리로 읽기</button>` : ""}
     <span class="bigcard-hint">화면을 눌러 닫기</span>`;
   const el = $("#bigcard");
   el.hidden = false;
@@ -160,18 +168,18 @@ function phraseSection(title, hint) {
   </div>`;
 }
 
-function phraseRowHtml(card, removable) {
+function phraseRowHtml(card, language, removable = false) {
   const i = phraseOpenCards.length;
   phraseOpenCards.push(card);
   const jp = stripPhraseEmoji(card.japanese).replace(/\n/g, " / ");
   return `<div class="phrase-row">
     <button type="button" class="phrase-row-text" data-action="phrase-open" data-index="${i}">
       ${card.title ? `<span class="phrase-kicker">${escape(card.title)}</span>` : ""}
-      <span class="phrase-jp">${escape(jp)}</span>
+      <span class="phrase-jp" lang="${escape(language)}">${escape(jp)}</span>
       ${card.reading ? `<span class="phrase-reading">${escape(card.reading)}</span>` : ""}
       ${card.korean ? `<span class="phrase-kr">${escape(card.korean)}</span>` : ""}
     </button>
-    <button type="button" class="phrase-speak" data-action="phrase-play" data-index="${i}" aria-label="소리로 읽기">${icon("volume_up")}</button>
+    <button type="button" class="phrase-speak" data-action="phrase-play" data-index="${i}" aria-label="${escape(phraseSpeakLabel(card))}">${icon("volume_up")}</button>
     ${removable
       ? `<button type="button" class="phrase-remove" data-action="phrase-remove" data-index="${i}" aria-label="지우기">${icon("close")}</button>`
       : `<span class="phrase-chevron" aria-hidden="true">${icon("chevron_right")}</span>`}
@@ -193,7 +201,7 @@ function renderPhraseSheet(trip, pack) {
 
   phraseOpenCards = [];
   const sub = focus.length
-    ? "지금 상황에 맞는 문장부터 골랐습니다"
+    ? "지금 상황에 맞는 문장부터 골랐어요"
     : pack.native + " · 상대에게 화면째로 보여주는 카드입니다";
 
   const parts = [];
@@ -212,26 +220,26 @@ function renderPhraseSheet(trip, pack) {
 
   if (focusedCards.length) {
     parts.push(phraseSection("지금 상황에 맞는 문장", focus.map(s => P.labelOf(pack, s)).join(" · ")));
-    focusedCards.forEach(c => parts.push(phraseRowHtml(c, false)));
+    focusedCards.forEach(c => parts.push(phraseRowHtml(c, pack.code)));
   }
 
   if (tripCards.length) {
     parts.push(phraseSection("이번 여행", ""));
-    tripCards.forEach(c => parts.push(phraseRowHtml(c, false)));
+    tripCards.forEach(c => parts.push(phraseRowHtml(c, pack.code)));
   }
 
   // 일정이 어느 정도 채워지면 장소 카드가 자동으로 생긴다(택시 기사에게 보여 주기 좋게).
   const placeCards = P.tripPlaceCards ? P.tripPlaceCards(itemsOf(trip), pack.code) : [];
   if (placeCards.length && !focus.length) {
     parts.push(phraseSection("이 여행 장소", placeCards.length + "곳 · 일정에서 자동으로 만들었어요"));
-    placeCards.forEach(c => parts.push(phraseRowHtml(c, false)));
+    placeCards.forEach(c => parts.push(phraseRowHtml(c, pack.code)));
   }
 
   if (!focus.length) {
     P.situationOrder().forEach(s => {
       if (!(pack.groups[s] || []).length) return;
       parts.push(phraseSection(P.labelOf(pack, s), ""));
-      pack.groups[s].forEach(c => parts.push(phraseRowHtml(c, false)));
+      pack.groups[s].forEach(c => parts.push(phraseRowHtml(c, pack.code)));
     });
   } else if (restGroups.length) {
     parts.push(phraseSection("다른 상황 문장", restCount + "개"));
@@ -243,25 +251,25 @@ function renderPhraseSheet(trip, pack) {
     if (phraseAllOpen) {
       restGroups.forEach(s => {
         parts.push(phraseSection(P.labelOf(pack, s), ""));
-        pack.groups[s].forEach(c => parts.push(phraseRowHtml(c, false)));
+        pack.groups[s].forEach(c => parts.push(phraseRowHtml(c, pack.code)));
       });
     }
   }
 
   if (custom.length) {
     parts.push(phraseSection("내 문장", "✕ 로 지우기"));
-    custom.forEach(c => parts.push(phraseRowHtml(c, true)));
+    custom.forEach(c => parts.push(phraseRowHtml(c, pack.code, true)));
   }
 
   parts.push(phraseSection("직접 입력", ""));
   parts.push(`<div class="sheet-pad">
-    <textarea class="phrase-input" data-phrase-input rows="2" maxlength="120" placeholder="${escape(pack.label)}·영어·한국어 아무거나"></textarea>
+    <textarea class="phrase-input" data-phrase-input rows="2" maxlength="120" aria-label="번역할 문장" placeholder="${escape(pack.label)}·영어·한국어 아무거나"></textarea>
     <div class="phrase-input-actions">
       <button type="button" class="text-button" data-action="phrase-clear">지우기</button>
       <button type="button" class="button--outline" data-action="phrase-translate" data-target="${escape(pack.code)}">${icon("translate")}번역</button>
       <button type="button" class="button--primary" data-action="phrase-add">${icon("add")}크게 보기</button>
     </div>
-    <p class="meta">회화에 없는 말은 한국어로 쓰고 '번역'을 누르세요. 파파고가 열립니다. 번역된 문장을 복사해 여기에 붙여넣고 '크게 보기'를 누르면 카드로 보여 줄 수 있어요.</p>
+    <p class="meta">회화에 없는 말은 한국어로 쓰고 '번역'을 누르세요. 파파고가 열려요. 번역된 문장을 복사해 여기에 붙여넣고 '크게 보기'를 누르면 카드로 보여 줄 수 있어요.</p>
     <a class="button button--outline phrase-voice" href="https://papago.naver.com/" target="_blank" rel="noopener">말로 통역하기 · 파파고</a>
   </div>`);
 
@@ -288,13 +296,13 @@ function renderTranslationSheet(trip) {
   $("#sheet-body").innerHTML = `
     <div class="phrase-head">
       <div class="phrase-head-text">
-        <h2 id="sheet-title">현지어 · ${escape(label)}</h2>
-        <p class="meta">이 여행은 일본어권이 아닙니다. 한국어로 적으면 ${escape(label)}로 번역해 엽니다.</p>
+        <h2 id="sheet-title">현지어 · ${escape(code === "en" ? "영어" : label)}</h2>
+        <p class="meta">한국어로 적으면 ${escape(code === "en" ? "영어" : label)}로 번역할 수 있어요.</p>
       </div>
       <button type="button" class="sheet-close" data-action="sheet-close" aria-label="닫기">${icon("close")}</button>
     </div>
     <div class="sheet-pad">
-      <textarea class="phrase-input" data-translation-input rows="3" maxlength="180" placeholder="예: 이 주소로 가 주세요"></textarea>
+      <textarea class="phrase-input" data-translation-input rows="3" maxlength="180" aria-label="번역할 문장" placeholder="예: 이 주소로 가 주세요"></textarea>
       <div class="phrase-input-actions">
         <button type="button" class="button--primary" data-action="translation-open" data-target="${escape(code)}">${icon("translate")}번역 열기</button>
         <button type="button" class="button--outline" data-action="translation-copy">복사</button>
@@ -302,7 +310,7 @@ function renderTranslationSheet(trip) {
     </div>
     ${phraseSection("자주 쓰는 한 줄", "")}
     <div class="phrase-hints">${hints.map(h => `<button type="button" class="phrase-hint" data-action="translation-hint" data-text="${escape(h)}">${escape(h)}</button>`).join("")}</div>
-    <p class="meta sheet-pad">번역은 구글 번역(ko → ${escape(code)})으로 넘깁니다. 오프라인에서는 복사한 문장을 번역 앱에 붙여넣으세요.</p>`;
+    <p class="meta sheet-pad">구글 번역에서 한국어를 ${escape(code === "en" ? "영어" : label)}로 번역해요. 오프라인에서는 복사한 문장을 번역 앱에 붙여넣으세요.</p>`;
 }
 
 // ---- 예약자명 대화상자 -----------------------------------------------------
@@ -380,9 +388,9 @@ document.addEventListener("click", event => {
     case "translation-copy": {
       const input = $("[data-translation-input]");
       const text = (input ? input.value : "").trim();
-      if (!text) { toast("복사할 문장이 없습니다."); break; }
+      if (!text) { toast("복사할 문장이 없어요."); break; }
       copyToClipboard(text);
-      toast("복사했습니다 · 번역 앱에 붙여넣으세요");
+      toast("복사했어요. 번역 앱에 붙여넣으세요");
       break;
     }
   }

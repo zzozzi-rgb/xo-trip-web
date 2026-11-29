@@ -39,6 +39,19 @@ globalThis.XO_MODEL = (() => {
     return Number.isFinite(n) ? n : null;
   }
 
+  // 금액은 소수 둘째 자리까지만 남긴다(달러·유로처럼 센트 단위가 있는 통화).
+  function amountOr(value, fallback) {
+    if (value == null) return fallback;
+    const n = Number(value);
+    return Number.isFinite(n) ? Math.round(n * 100) / 100 : fallback;
+  }
+
+  function amountOrNull(value) {
+    if (value == null) return null;
+    const n = Number(value);
+    return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+  }
+
   function stringList(value) {
     return arr(value).map(entry => (typeof entry === "string" ? entry : "")).filter(entry => entry !== "");
   }
@@ -92,6 +105,11 @@ globalThis.XO_MODEL = (() => {
       case "AUD": return "A$";
       case "SGD": return "S$";
       case "HKD": return "HK$";
+      case "CAD": return "C$";
+      case "CHF": return "CHF";
+      case "MYR": return "RM";
+      case "IDR": return "Rp";
+      case "MOP": return "MOP$";
       default: return "";
     }
   }
@@ -106,6 +124,16 @@ globalThis.XO_MODEL = (() => {
       case "TWD": return "대만달러";
       case "VND": return "동";
       case "GBP": return "파운드";
+      case "IDR": return "루피아";
+      case "MOP": return "파타카";
+      case "HKD": return "홍콩달러";
+      case "SGD": return "싱가포르달러";
+      case "PHP": return "페소";
+      case "MYR": return "링깃";
+      case "AUD": return "호주달러";
+      case "CAD": return "캐나다달러";
+      case "CHF": return "프랑";
+      case "KRW": return "원";
       default: return "";
     }
   }
@@ -136,6 +164,42 @@ globalThis.XO_MODEL = (() => {
 
   function bufferAfter(catKey) {
     return catKey === "MOVE" ? 0 : 10;
+  }
+
+  // 숙소와 체크인은 머무는 시간이 짧아 기본 15분으로 본다.
+  function itemDefaultDuration(item) {
+    const cat = item && item.cat;
+    const title = String((item && item.title) || "");
+    if (cat === "STAY" || title.includes("체크인")) return 15;
+    return defaultDuration(cat);
+  }
+
+  // 두 지점 사이 직선거리(km).
+  function straightKm(from, to) {
+    const R = 6371;
+    const toRad = deg => deg * Math.PI / 180;
+    const dLat = toRad(to.lat - from.lat);
+    const dLon = toRad(to.lon - from.lon);
+    const a = Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(from.lat)) * Math.cos(toRad(to.lat)) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+  }
+
+  function hasCoords(item) {
+    return Boolean(item) && Number.isFinite(item.lat) && Number.isFinite(item.lon);
+  }
+
+  // 앞 일정 → 다음 일정 이동에 걸리는 시간(분).
+  // 좌표가 둘 다 있으면 거리로 어림하고, 다음 일정이 이동(MOVE)이면 그 자체가 이동이라 0.
+  function travelGapMinutes(from, to) {
+    if (hasCoords(from) && hasCoords(to)) {
+      const km = straightKm(from, to);
+      const speed = km < 1.2 ? 4.5 : 25; // 1.2km 미만은 걷기, 그 이상은 대중교통
+      const minutes = Math.min(90, Math.max(5, (km * 1.3) / speed * 60));
+      return Math.ceil(minutes / 5) * 5;
+    }
+    if (to && to.cat === "MOVE") return 0;
+    return 15;
   }
 
   // "HH:mm" → 자정 이후 분. 잘못된 값은 null.
@@ -178,6 +242,7 @@ globalThis.XO_MODEL = (() => {
 
   function parseItem(raw) {
     const cat = text(raw.cat) || "MISC";
+    const title = text(raw.title);
     const id = text(raw.id) || "item_" + hashCode(text(raw.title));
     rejectId(id);
     const duration = intOr(raw.durationMinutes, -1);
@@ -186,14 +251,16 @@ globalThis.XO_MODEL = (() => {
       day: intOr(raw.day, 1),
       time: text(raw.time),
       cat,
-      title: text(raw.title),
+      title,
       route: text(raw.route),
-      cost: intOrNull(raw.cost),
+      cost: amountOrNull(raw.cost),
       status: text(raw.status),
       statusTone: text(raw.statusTone) || "none",
       memo: text(raw.memo),
       mapQuery: text(raw.mapQuery),
-      durationMinutes: duration < 0 ? defaultDuration(cat) : duration,
+      nameLocal: text(raw.nameLocal),
+      address: text(raw.address),
+      durationMinutes: duration < 0 ? itemDefaultDuration({ cat, title }) : duration,
       isFixedTime: raw.isFixedTime === true,
       lat: numOrNull(raw.lat),
       lon: numOrNull(raw.lon),
@@ -215,6 +282,13 @@ globalThis.XO_MODEL = (() => {
       actionLabel: text(raw.actionLabel),
       actionUrl: text(raw.actionUrl),
     };
+  }
+
+  // 예약 톤은 불러온 파일에서 오므로 알려진 값만 받는다(CSS .tone-dot / toneColor 와 같은 목록).
+  const RESERVATION_TONES = new Set(["info", "positive", "warn", "alert", "muted"]);
+  function toneOr(value) {
+    const tone = text(value).trim().toLowerCase();
+    return RESERVATION_TONES.has(tone) ? tone : "info";
   }
 
   function parseTickets(value) {
@@ -319,7 +393,7 @@ globalThis.XO_MODEL = (() => {
         whenText: text(j.whenText),
         place: text(j.place),
         route: text(j.route),
-        cost: intOrNull(j.cost),
+        cost: amountOrNull(j.cost),
         memo: text(j.memo),
         lat: numOrNull(j.lat),
         lon: numOrNull(j.lon),
@@ -327,7 +401,7 @@ globalThis.XO_MODEL = (() => {
       reservations: objects(raw.reservations).map(j => ({
         title: text(j.title),
         badge: text(j.badge),
-        tone: text(j.tone) || "info",
+        tone: toneOr(j.tone),
         code: text(j.code),
         lines: stringList(j.lines),
         phone: text(j.phone),
@@ -342,7 +416,7 @@ globalThis.XO_MODEL = (() => {
       guides: objects(raw.guides).map(parseSection),
       costs: objects(raw.costs).map(j => ({
         label: text(j.label),
-        amount: intOrNull(j.amount),
+        amount: amountOrNull(j.amount),
         unit: text(j.unit) || unit,
         note: text(j.note),
       })),
@@ -488,7 +562,8 @@ globalThis.XO_MODEL = (() => {
     const json = {
       id: item.id, day: item.day, time: item.time, cat: item.cat, title: item.title,
       route: item.route, status: item.status, statusTone: item.statusTone, memo: item.memo,
-      mapQuery: item.mapQuery, durationMinutes: item.durationMinutes, isFixedTime: !!item.isFixedTime,
+      mapQuery: item.mapQuery, nameLocal: item.nameLocal || "", address: item.address || "",
+      durationMinutes: item.durationMinutes, isFixedTime: !!item.isFixedTime,
       cost: item.cost == null ? null : item.cost,
     };
     if (item.lat != null) json.lat = item.lat;
@@ -590,18 +665,46 @@ globalThis.XO_MODEL = (() => {
 
   // ---- ScheduleState.kt ---------------------------------------------------
 
-  // 첫 일정 또는 고정 시간부터 duration+buffer 로 이어서 시간을 다시 매긴다.
-  function recalculate(items, day) {
+  // 첫 일정 또는 고정 시간부터 duration + 앞 일정과의 이동 시간 + buffer 로 이어서 시간을 다시 매긴다.
+  // 미리보기용 정보(이동 시간, 경고)도 함께 돌려준다.
+  function recalculatePreview(items, day) {
     let cursor = null;
-    return items.map(item => {
+    let prev = null;
+    const entries = [];
+    let dayStopCount = 0;
+    let hasLunch = false;
+    const next = items.map(item => {
       if (item.day !== day) return item;
       const own = parseTime(item.time);
       const fixed = item.isFixedTime ? own : null;
-      const start = fixed != null ? fixed : (cursor != null ? cursor : (own != null ? own : 9 * 60));
-      const gap = bufferAfter(item.cat);
-      cursor = start + (item.durationMinutes || defaultDuration(item.cat)) + gap;
+      // 좌표가 둘 다 있으면 거리로 어림한 이동 시간, 없으면 예전처럼 앞 일정 뒤 여유 시간(둘을 더하지 않는다).
+      const travel = !prev ? 0
+        : (hasCoords(prev) && hasCoords(item)) ? travelGapMinutes(prev, item)
+        : (item.cat === "MOVE" ? 0 : bufferAfter(prev.cat));
+      const natural = cursor != null ? cursor + travel : null;
+      const start = fixed != null ? fixed : (natural != null ? natural : (own != null ? own : 9 * 60));
+      const duration = item.durationMinutes || itemDefaultDuration(item);
+      const end = start + duration;
+      const warnings = [];
+      if (end > 22 * 60) warnings.push("늦은 시간이에요");
+      if (fixed != null && natural != null && fixed < natural) warnings.push("고정 시간과 겹쳐요");
+      if (item.cat !== "MOVE") dayStopCount += 1;
+      if (item.cat === "MEAL" && start >= 11 * 60 + 30 && start <= 14 * 60) hasLunch = true;
+      entries.push({
+        id: item.id, title: item.title || "제목 없음", cat: item.cat,
+        travelMinutes: travel, start, end, warnings,
+      });
+      cursor = end;
+      prev = item;
       return { ...item, time: formatTime(start) };
     });
+    const dayWarnings = [];
+    if (dayStopCount >= 3 && !hasLunch) dayWarnings.push("점심 시간이 비어 있어요");
+    return { items: next, entries, dayWarnings };
+  }
+
+  function recalculate(items, day) {
+    return recalculatePreview(items, day).items;
   }
 
   // 그날 안에서 from → to 로 순서를 옮긴다. 모두 새 배열을 돌려준다.
@@ -794,7 +897,7 @@ globalThis.XO_MODEL = (() => {
       spots: spots.map(spotJson),
       tickets: flights.map(ticketJson),
       reservations: reservations.map(reservationJson),
-      note: `${mate}님과 함께하는 일정만 모았습니다. 개인 일정·쇼핑 목록·장부는 담기지 않았습니다.`,
+      note: `${mate}님과 함께하는 일정만 모았어요. 개인 일정과 살 것, 지출 내역은 빠져 있어요.`,
     };
   }
 
@@ -861,6 +964,8 @@ globalThis.XO_MODEL = (() => {
       putText(json, "title", item.title);
       putText(json, "route", item.route);
       putText(json, "memo", sanitizeMemo(item.memo));
+      putText(json, "nameLocal", item.nameLocal);
+      putText(json, "address", item.address);
       if (item.cost != null && item.cost > 0) json.cost = item.cost;
       putText(json, "status", item.status);
       if (item.statusTone && item.statusTone !== "none") json.statusTone = item.statusTone;
@@ -1050,10 +1155,10 @@ globalThis.XO_MODEL = (() => {
     return {
       id: text(r.id) || "wish_" + hashCode(text(r.name)),
       name: text(r.name),
-      yen: intOr(r.yen, 0),
+      yen: amountOr(r.yen, 0),
       shop: text(r.shop),
       purchased: r.purchased === true,
-      paidYen: intOr(r.paidYen, 0),
+      paidYen: amountOr(r.paidYen, 0),
     };
   }
 
@@ -1063,7 +1168,7 @@ globalThis.XO_MODEL = (() => {
     return {
       id: text(r.id) || "duty_" + hashCode(text(r.name)),
       name: text(r.name),
-      yen: intOr(r.yen, 0),
+      yen: amountOr(r.yen, 0),
       refunded: r.refunded === true,
       cabin: r.cabin !== false,
       payment: r.payment === "cash" ? "cash" : "card",
@@ -1109,14 +1214,35 @@ globalThis.XO_MODEL = (() => {
     return active.find(item => itemMinutes(item) == null && item.day - 1 >= elapsed);
   }
 
+  // 센트 단위가 있는 통화는 정수가 아닐 때 소수 둘째 자리까지 보여준다.
+  const DECIMAL_CURRENCIES = new Set(["USD", "EUR", "GBP", "AUD", "CAD", "SGD", "CHF", "MYR"]);
+  function formatMoney(value, currency) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "0";
+    const twoDecimals = DECIMAL_CURRENCIES.has((currency || "").toUpperCase()) && n % 1 !== 0;
+    return n.toLocaleString("en-US", twoDecimals
+      ? { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+      : { maximumFractionDigits: 0 });
+  }
+
   // currencySymbol 또는 currencyUnit 으로 금액 표시.
   function money(amount, trip) {
     if (amount == null) return "";
     if (amount === 0) return "무료";
     const sign = symbolOf(trip);
-    if (sign) return sign + formatNum(amount);
-    if (!trip.currencyUnit) return formatNum(amount);
-    return formatNum(amount) + trip.currencyUnit;
+    const num = formatMoney(amount, trip.currency);
+    if (sign) return sign + num;
+    if (!trip.currencyUnit) return num;
+    return num + trip.currencyUnit;
+  }
+
+  // 기호만 붙이는 표시(0원도 "¥0"처럼). 쇼핑 합계에서 쓴다.
+  function moneySign(amount, trip) {
+    if (amount == null) return "";
+    const sign = symbolOf(trip);
+    const num = formatMoney(amount, trip.currency);
+    if (sign) return sign + num;
+    return trip.currencyUnit ? num + trip.currencyUnit : num;
   }
 
   // krwPerUnit > 0 이면 원화 환산 문자열.
@@ -1139,13 +1265,16 @@ globalThis.XO_MODEL = (() => {
     shortDateRange,
     headerLine,
     defaultDuration,
+    itemDefaultDuration,
     bufferAfter,
+    travelGapMinutes,
     parseTime,
     formatTime,
     itemMinutes,
     itemAbsMinutes,
     dateInZone,
     recalculate,
+    recalculatePreview,
     reorder,
     moveToDay,
     addItem,
@@ -1166,6 +1295,7 @@ globalThis.XO_MODEL = (() => {
     normalizeDuty,
     nextStop,
     money,
+    moneySign,
     krw,
   };
 })();

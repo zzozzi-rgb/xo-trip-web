@@ -73,14 +73,14 @@ globalThis.XO_CLOUD_UI = (() => {
       } else if (code === 404) {
         if (!alert404Shown) {
           alert404Shown = true;
-          window.alert(error.message || "이 함께 여행에서 빠졌거나 여행이 지워졌습니다");
+          window.alert(error.message || "이 여행에서 나갔거나 여행이 삭제됐어요");
         }
       }
     }
   }
 
   function syncAgoText() {
-    if (!lastSyncAt) return "아직 동기화 전";
+    if (!lastSyncAt) return "아직 반영하지 않았어요";
     const sec = Math.floor((Date.now() - lastSyncAt) / 1000);
     if (sec < 60) return "방금";
     return Math.floor(sec / 60) + "분 전";
@@ -106,7 +106,7 @@ globalThis.XO_CLOUD_UI = (() => {
     if (!cloud || cloud.session() || dialogOpen()) return;
     try { if (localStorage.getItem(WELCOME_KEY)) return; localStorage.setItem(WELCOME_KEY, "1"); } catch { return; }
     showDialog("함께 쓰는 여행 노트", `<section class="welcome-login">
-      <p class="meta">로그인하면 친구·가족과 일정을 함께 고칠 수 있어요.<br>로그인 없이도 모든 기능을 쓸 수 있어요.</p>
+      <p class="meta">로그인하면 일행과 일정을 함께 편집할 수 있어요.<br>혼자 일정을 보거나 일정 보기 링크를 만들 때는 로그인 없이 쓸 수 있어요.</p>
       ${socialButtonsHtml()}
       <button type="button" class="text-button welcome-email" data-action="cloud-account">이메일로 로그인 · 가입</button>
       <button type="button" class="text-button welcome-later" data-action="cloud-welcome-later">나중에 할게요</button>
@@ -141,14 +141,14 @@ globalThis.XO_CLOUD_UI = (() => {
             <button class="button" type="submit" name="mode" value="signin">로그인</button>
             <button class="button" type="submit" name="mode" value="signup">가입하기</button>
           </div>
-          <p class="meta">가입은 메일 확인 없이 바로 됩니다. 비밀번호는 6자 이상.</p>
+          <p class="meta">이메일 확인 없이 가입할 수 있어요. 비밀번호는 6자 이상 입력해 주세요.</p>
         </form></section>`;
     }
     const name = cloud.displayName();
     if (!name) {
       return `<section class="manage-block">${heading}
         <form class="editor" data-form="cloud-name">
-          <label>이름<input name="name" maxlength="40" placeholder="함께 여행에서 보일 이름" required></label>
+          <label>이름<input name="name" maxlength="40" placeholder="일행에게 보일 이름" required></label>
           <button class="button">저장</button>
         </form></section>`;
     }
@@ -158,17 +158,17 @@ globalThis.XO_CLOUD_UI = (() => {
     </form>`;
     if (!trip || !cloud.isShared(trip.id)) {
       return `<section class="manage-block">${heading}
-        <p class="meta">${escape(name)}로 로그인됨 <button type="button" class="text-button" data-action="cloud-signout">로그아웃</button></p>
-        ${trip ? `<div class="manage-actions"><button type="button" class="button" data-action="cloud-enable">이 여행 함께 편집 켜기</button></div>` : ""}
+        <p class="meta">${escape(name)}님으로 로그인했어요 <button type="button" class="text-button" data-action="cloud-signout">로그아웃</button></p>
+        ${trip ? `<div class="manage-actions"><button type="button" class="button" data-action="cloud-enable">함께 편집 켜기</button></div>` : ""}
         ${joinForm}</section>`;
     }
     setTimeout(() => loadCloudMembers(trip), 0);
     return `<section class="manage-block">
       ${pendingJoinCode ? joinForm : ""}
-      <p class="meta">마지막 동기화: ${syncAgoText()}</p>
+      <p class="meta">마지막 반영 · ${syncAgoText()}</p>
       <div class="cloud-members" data-cloud-members>불러오는 중…</div>
       <div class="manage-actions">
-        <button type="button" class="button" data-action="cloud-sync">지금 새로고침</button>
+        <button type="button" class="button" data-action="cloud-sync">지금 새로 고침</button>
       </div>
       <div data-cloud-owner></div>
       <div data-cloud-invite></div></section>`;
@@ -177,7 +177,7 @@ globalThis.XO_CLOUD_UI = (() => {
   function cloudOwnerHtml(iAmOwner) {
     if (iAmOwner) {
       return `<div class="manage-actions">
-        <button type="button" class="button" data-action="cloud-invite">친구 초대</button>
+        <button type="button" class="button" data-action="cloud-invite">일행 초대</button>
         <button type="button" class="text-button danger" data-action="cloud-delete">함께 편집 끄고 서버에서 지우기</button>
       </div>`;
     }
@@ -189,7 +189,7 @@ globalThis.XO_CLOUD_UI = (() => {
   function memberRow(m, me, iAmOwner) {
     const isMe = m.user_id === me;
     const label = (m.display_name || "이름 없음") + (isMe ? " (나)" : "");
-    const role = m.role === "owner" ? "주인" : "편집자";
+    const role = m.role === "owner" ? "여행을 만든 사람" : "함께 편집하는 사람";
     const kick = iAmOwner && m.role !== "owner"
       ? `<button type="button" class="text-button danger" data-action="cloud-remove" data-user="${escape(m.user_id)}">빼기</button>`
       : "";
@@ -208,13 +208,13 @@ globalThis.XO_CLOUD_UI = (() => {
       const iAmOwner = members.some(m => m.user_id === me && m.role === "owner");
       el.innerHTML = members.length
         ? `<ul class="records">${members.map(m => memberRow(m, me, iAmOwner)).join("")}</ul>`
-        : `<p class="meta">멤버가 없습니다.</p>`;
+        : `<p class="meta">함께 편집하는 일행이 없어요.</p>`;
       if (ownerEl) ownerEl.innerHTML = cloudOwnerHtml(iAmOwner);
       addCloudMateNames(members
         .filter(m => m.user_id !== me && typeof m.display_name === "string")
         .map(m => m.display_name.trim()));
     } catch (error) {
-      el.innerHTML = `<p class="meta">멤버를 불러오지 못했습니다.</p>`;
+      el.innerHTML = `<p class="meta">일행 목록을 불러오지 못했어요.</p>`;
       if (ownerEl) ownerEl.innerHTML = "";
     }
   }
@@ -244,7 +244,7 @@ globalThis.XO_CLOUD_UI = (() => {
     try {
       await cloud.startSocialLogin(provider);
     } catch (error) {
-      window.alert(error.message || "로그인을 시작하지 못했습니다.");
+      window.alert(error.message || "로그인을 시작하지 못했어요.");
     }
   }
 
@@ -282,7 +282,7 @@ globalThis.XO_CLOUD_UI = (() => {
       closeDialog();
       showPeople();
     } catch (error) {
-      window.alert(error.message || "함께 편집을 켜지 못했습니다.");
+      window.alert(error.message || "함께 편집을 켜지 못했어요.");
     }
   }
 
@@ -301,21 +301,21 @@ globalThis.XO_CLOUD_UI = (() => {
       showPeople();
     } catch (error) {
       if (error && error.code === 404) {
-        window.alert(error.message || "이 함께 여행에서 빠졌거나 여행이 지워졌습니다");
+        window.alert(error.message || "이 여행에서 나갔거나 여행이 삭제됐어요");
       } else if (error && error.code !== 401 && error.code !== 0) {
-        window.alert(error.message || "동기화하지 못했습니다.");
+        window.alert(error.message || "변경 내용을 반영하지 못했어요.");
       }
     }
   }
 
   async function cloudDelete(trip) {
     const cloud = globalThis.XO_CLOUD;
-    if (!window.confirm("함께 편집을 끄고 서버에서 이 여행을 지울까요? 모두의 기기에서 사라집니다.")) return;
+    if (!window.confirm("함께 편집을 끄고 서버에서 이 여행을 지울까요? 모두의 기기에서 사라져요.")) return;
     try {
       await cloud.deleteShared(trip.id);
       removeLocalTrip(trip.id);
     } catch (error) {
-      window.alert(error.message || "지우지 못했습니다.");
+      window.alert(error.message || "지우지 못했어요.");
     }
   }
 
@@ -326,18 +326,18 @@ globalThis.XO_CLOUD_UI = (() => {
       await cloud.leave(trip.id);
       removeLocalTrip(trip.id);
     } catch (error) {
-      window.alert(error.message || "나가지 못했습니다.");
+      window.alert(error.message || "나가지 못했어요.");
     }
   }
 
   async function cloudRemove(trip, userId) {
     const cloud = globalThis.XO_CLOUD;
-    if (!window.confirm("이 멤버를 내보낼까요?")) return;
+    if (!window.confirm("이 일행을 내보낼까요?")) return;
     try {
       await cloud.removeMember(trip.id, userId);
       loadCloudMembers(trip);
     } catch (error) {
-      window.alert(error.message || "내보내지 못했습니다.");
+      window.alert(error.message || "내보내지 못했어요.");
     }
   }
 
@@ -358,10 +358,10 @@ globalThis.XO_CLOUD_UI = (() => {
             : `<button type="button" class="button" data-action="copy" data-copy="${escape(url)}">링크 복사</button>`}
           <button type="button" class="button" data-action="copy" data-copy="${escape(code)}">코드 복사</button>
         </div>
-        <p class="meta">이 코드를 아는 사람은 누구나 일정을 고칠 수 있어요. 단체방에 올리지 마세요. 7일 동안 유효.</p>
+        <p class="meta">이 코드를 아는 사람은 누구나 일정을 편집할 수 있어요. 단체 채팅방에 올리지 마세요. 7일 동안 쓸 수 있어요.</p>
       </div>`;
     } catch (error) {
-      box.innerHTML = `<p class="meta">${escape(error.message || "초대 코드를 만들지 못했습니다.")}</p>`;
+      box.innerHTML = `<p class="meta">${escape(error.message || "초대 코드를 만들지 못했어요.")}</p>`;
     }
   }
 
@@ -379,7 +379,7 @@ globalThis.XO_CLOUD_UI = (() => {
         closeDialog();
         showPeople();
       } catch (error) {
-        window.alert(error.message || "로그인하지 못했습니다.");
+        window.alert(error.message || "로그인하지 못했어요.");
       }
       return;
     }
@@ -391,7 +391,7 @@ globalThis.XO_CLOUD_UI = (() => {
         closeDialog();
         showPeople();
       } catch (error) {
-        window.alert(error.message || "이름을 저장하지 못했습니다.");
+        window.alert(error.message || "이름을 저장하지 못했어요.");
       }
       return;
     }
@@ -417,7 +417,7 @@ globalThis.XO_CLOUD_UI = (() => {
           syncActive();
         }
       } catch (error) {
-        window.alert(error.message || "참여하지 못했습니다.");
+        window.alert(error.message || "참여하지 못했어요.");
       }
       return;
     }

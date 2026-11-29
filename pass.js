@@ -22,7 +22,7 @@
   });
 })();
 
-// 패스 탭은 항상 첫 칸 '패스'로 연다(테스트 피드백: 출발 전에 '준비'가 먼저 열려 헷갈렸다).
+// 패스 탭은 항상 첫 칸 '티켓'으로 연다.
 function defaultPassSection(trip) {
   return "pass";
 }
@@ -171,11 +171,11 @@ function renderBpOverlay() {
   const seat = pass.seat || "미지정";
   root.innerHTML = `
     <div class="bp-full-top">
-      <span class="kicker">BOARDING PASS</span>
+      <span class="kicker">탑승권</span>
       <button type="button" class="vv-btn" data-action="bp-close" aria-label="닫기">${icon("close")}</button>
     </div>
     <div class="bp-full-body">
-      <p class="bp-full-airline">${escape([pass.airline || "AIR", pass.flightNo].filter(Boolean).join("  "))}</p>
+      <p class="bp-full-airline">${escape([pass.airline || "항공편", pass.flightNo].filter(Boolean).join("  "))}</p>
       <p class="bp-full-date">${escape([pass.cabin, pass.dateLabel].filter(Boolean).join("  ·  "))}</p>
       <div class="bp-full-route">
         <div class="bp-full-airport">
@@ -191,7 +191,7 @@ function renderBpOverlay() {
         </div>
       </div>
       <div class="bp-full-fields">
-        <div><span>예약</span><b>${escape(t.code || "—")}</b></div>
+        <div><span>예약 번호</span><b>${escape(t.code || "—")}</b></div>
         <div><span>좌석</span><b>${escape(seat)}</b></div>
         <div><span>탑승</span><b>${escape(pass.passengers || "—")}</b></div>
       </div>
@@ -213,7 +213,7 @@ function openQuickPass() {
   const trip = activeTrip();
   if (!trip) return;
   const list = allFlights(trip);
-  if (!list.length) { toast("저장된 항공권이 없습니다"); return; }
+  if (!list.length) { toast("저장된 항공권이 없어요"); return; }
   ensureBpOverlay();
   bpView = { list, index: closestPassIndex(trip, list) };
   renderBpOverlay();
@@ -333,9 +333,9 @@ function voucherFileInput() {
       if (!file || !target) return;
       try {
         await addVoucher(target.ownerId, file);
-        toast("바우처를 저장했습니다");
+        toast("바우처를 저장했어요");
       } catch {
-        toast("이미지로 읽을 수 없는 파일입니다");
+        toast("이미지로 열 수 없는 파일이에요");
         return;
       }
       try { voucherCache[target.ownerId] = await voucherFiles(target.ownerId); } catch { voucherCache[target.ownerId] = []; }
@@ -489,21 +489,21 @@ function passesPage(trip) {
   const flights = tickets.map(t => { const p = t.type === "flight" ? parseFlight(t) : null; return p ? { t, pass: p } : null; }).filter(Boolean);
   const onPass = new Set(flights.map(f => f.t.id));
   const others = tickets.filter(t => !onPass.has(t.id));
-  const chkDone = trip.checklist.filter(c => checklistMap(trip)["chk:" + c.key]).length;
   const passCount = flights.length + others.length + trip.reservations.length;
   const tabs = [
-    { key: "pass", label: "패스", icon: "confirmation_number", count: passCount ? String(passCount) : "" },
+    { key: "pass", label: "티켓·예약", icon: "confirmation_number", count: passCount ? String(passCount) : "" },
     { key: "info", label: "안내", icon: "explore", count: "" },
-    { key: "prepare", label: "준비", icon: "checklist", count: trip.checklist.length ? `${chkDone}/${trip.checklist.length}` : "" },
+    { key: "prepare", label: "준비", icon: "checklist", count: "" },
   ];
   const parts = [];
-  parts.push(`<div class="section-tabs" role="tablist" aria-label="패스 구역">${tabs.map(t => `
-    <button type="button" class="section-tab ${passSection === t.key ? "on" : ""}" role="tab" aria-selected="${passSection === t.key}" data-action="pass-tab" data-tab="${t.key}">
+  parts.push(`<div class="section-tabs" role="tablist" aria-label="티켓·예약, 안내, 준비">${tabs.map(t => `
+    <button type="button" id="pass-tab-${t.key}" class="section-tab ${passSection === t.key ? "on" : ""}" role="tab" aria-label="${escape(t.label)}" aria-selected="${passSection === t.key}" aria-controls="pass-panel-${t.key}" data-action="pass-tab" data-tab="${t.key}">
       ${icon(t.icon)}
       <span>${escape(t.label)}</span>
       ${t.count ? `<span class="count-badge">${escape(t.count)}</span>` : ""}
     </button>`).join("")}</div>`);
-  parts.push(passSection === "pass" ? passBody(trip, flights, others) : passSection === "info" ? infoBody(trip) : prepareBody(trip, flights));
+  const body = passSection === "pass" ? passBody(trip, flights, others) : passSection === "info" ? infoBody(trip) : prepareBody(trip, flights);
+  parts.push(tabs.map(({ key }) => `<div id="pass-panel-${key}" role="tabpanel" aria-labelledby="pass-tab-${key}" ${passSection === key ? "" : "hidden"}>${passSection === key ? body : ""}</div>`).join(""));
   setTimeout(() => { refreshVouchers(trip).catch(() => {}); }, 0);
   return parts.join("");
 }
@@ -522,11 +522,11 @@ function passBody(trip, flights, others) {
     flights.forEach(({ t, pass }) => parts.push(boardingPassCard(t, pass)));
   }
   if (trip.stay) parts.push(stayTicketCard(trip));
-  parts.push(sectionHeader("예약 · 티켓", others.length ? others.length + "건" : ""));
-  parts.push(`<div class="tab-actions"><button type="button" class="icon-square" data-action="ticket-new" aria-label="티켓 추가">${icon("add")}</button></div>`);
+  parts.push(sectionHeader("티켓·예약", others.length ? others.length + "건" : ""));
+  parts.push(`<div class="tab-actions"><button type="button" class="icon-square" data-action="ticket-new" aria-label="티켓·예약 추가">${icon("add")}</button></div>`);
   parts.push(others.length
     ? `<div class="pass-tickets">${others.map(t => ticketRow(trip, t)).join("")}</div>`
-    : `<p class="shop-empty">${flights.length ? "탑승권 외 예약·티켓은 없어요." : "저장한 티켓·예약이 없습니다."}</p>`);
+    : `<p class="shop-empty">${flights.length ? "탑승권 외에 저장한 티켓·예약이 없어요." : "저장한 티켓·예약이 없어요."}</p>`);
   if (trip.reservations.length) {
     parts.push(sectionHeader("확정 예약 상세", trip.reservations.length + "건"));
     parts.push(`<div class="pass-tickets">${trip.reservations.map(reservationRow).join("")}</div>`);
@@ -547,11 +547,13 @@ function infoBody(trip) {
 
 function prepareBody(trip, flights) {
   const parts = [];
+  parts.push(sectionHeader("출발 전 체크리스트", prepDepartureLabel(trip)));
+  parts.push(`<div class="checklist-card prep-card" id="prep-checklist">${prepChecklistHtml(trip)}</div>`);
+  parts.push(sectionHeader("비상 연락 카드"));
+  parts.push(`<div class="emergency-card prep-card" id="prep-emergency">${prepEmergencyCard(trip)}</div>`);
   if (flights.length) parts.push(quickPassButton("prepare-link"));
-  if (trip.checklist.length) parts.push(checklistCard(trip, "출발 전 체크리스트", trip.checklist, "chk:"));
   if (trip.packing.length) parts.push(checklistCard(trip, "짐 · 반입 체크리스트", trip.packing, "pack:"));
-  if (trip.currencyUnit) parts.push(rateCardSection(trip));
-  if (!parts.length) parts.push(`<p class="shop-empty">준비할 체크리스트가 없습니다.</p>`);
+  if (trip.currencyUnit || trip.currency) parts.push(rateCardSection(trip));
   return parts.join("");
 }
 
@@ -684,7 +686,7 @@ function drawSummaryCard(canvas, trip, items, spendYen, spendKrw) {
   }
 
   let y = 150;
-  draw("XO TRIP — TRIP SUMMARY", M, y, 26, ACCENT, SANS, "bold");
+  draw("XO TRIP · 여행 요약", M, y, 26, ACCENT, SANS, "bold");
   y += 30;
   ctx.fillStyle = ACCENT; ctx.fillRect(M, y, 64, 3);
   y += 92;
@@ -700,7 +702,7 @@ function drawSummaryCard(canvas, trip, items, spendYen, spendKrw) {
   y += 40;
   const perDay = trip.days.map(day => {
     const places = items.filter(i => i.day === day.index && i.cat !== "MOVE" && i.status !== "취소").length;
-    return places > 0 ? (day.date || ("D" + day.index)) + " " + places + "곳" : null;
+    return places > 0 ? (day.date || (day.index + "일차")) + " " + places + "곳" : null;
   }).filter(Boolean);
   if (perDay.length) { draw(perDay.join("   ·   "), M, y, 26, MUTED, SANS); y += 40; }
   if (spendYen > 0) {
@@ -711,7 +713,7 @@ function drawSummaryCard(canvas, trip, items, spendYen, spendKrw) {
   y += 4;
   ctx.fillStyle = HAIRLINE; ctx.fillRect(M, y, W - M * 2, 2);
   y += 74;
-  draw("핵심 스팟", M, y, 24, ACCENT, SANS, "bold");
+  draw("주요 장소", M, y, 24, ACCENT, SANS, "bold");
   y += 26;
   const spots = highlights(trip, items, 5);
   spots.forEach((item, i) => {
@@ -726,7 +728,7 @@ function drawSummaryCard(canvas, trip, items, spendYen, spendKrw) {
   if (!spots.length) { y += 50; draw("일정을 넣으면 이곳에 여행의 장면이 모입니다", M, y, 26, MUTED, SANS); }
   const today = new Date();
   const todayText = today.getFullYear() + "." + String(today.getMonth() + 1).padStart(2, "0") + "." + String(today.getDate()).padStart(2, "0");
-  draw("MADE WITH XO TRIP", M, H - 84, 24, MUTED, SANS);
+  draw("XO TRIP에서 만들었어요", M, H - 84, 24, MUTED, SANS);
   draw(todayText, W - M, H - 84, 24, MUTED, SANS, "normal", "right");
 }
 
@@ -744,14 +746,14 @@ function instaFileName(trip) {
 async function saveInstaCard() {
   const trip = activeTrip();
   const blob = await instaCardBlob();
-  if (!blob) { toast("카드를 만들지 못했습니다"); return; }
+  if (!blob) { toast("카드를 만들지 못했어요"); return; }
   download(instaFileName(trip), blob, "image/png");
-  toast("이미지를 저장했습니다");
+  toast("이미지를 저장했어요");
 }
 async function shareInstaCard() {
   const trip = activeTrip();
   const blob = await instaCardBlob();
-  if (!blob) { toast("카드를 만들지 못했습니다"); return; }
+  if (!blob) { toast("카드를 만들지 못했어요"); return; }
   const file = new File([blob], instaFileName(trip), { type: "image/png" });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file], title: "여행 요약 카드" }); return; } catch {}
@@ -792,7 +794,7 @@ function boardingPassCard(t, pass) {
   return `<div class="pass-card boarding">
     <div class="bp-head">
       <div class="bp-head-main">
-        <span class="bp-airline">${escape([pass.airline || "AIR", pass.flightNo].filter(Boolean).join("  "))}</span>
+        <span class="bp-airline">${escape([pass.airline || "항공편", pass.flightNo].filter(Boolean).join("  "))}</span>
         <span class="bp-sub">${escape([pass.cabin, pass.dateLabel].filter(Boolean).join("  ·  "))}</span>
       </div>
       <button type="button" class="bp-edit" data-action="ticket-edit" data-id="${escape(t.id)}" aria-label="항공권 수정">${icon("edit")}</button>
@@ -805,7 +807,7 @@ function boardingPassCard(t, pass) {
     </div>
     <div class="hairline bp-hr"></div>
     <div class="bp-fields">
-      ${miniField("예약", t.code || "—", t.code)}
+      ${miniField("예약 번호", t.code || "—", t.code)}
       ${miniField("좌석", pass.seat || "미지정", "")}
       ${pass.passengers ? miniField("탑승", pass.passengers, "") : ""}
     </div>
@@ -821,14 +823,14 @@ function stayTicketCard(trip) {
   const stay = trip.stay;
   return `<div class="pass-card stay">
     <div class="bp-head stay-head">
-      <span class="bp-airline">STAY</span>
+      <span class="bp-airline">숙소</span>
       <span class="bp-sub">숙소 · 체크인 정보</span>
     </div>
     <div class="perforated-rule" aria-hidden="true"><i class="perf-notch left"></i><i class="perf-line"></i><i class="perf-notch right"></i></div>
     <div class="stay-body">
       <p>${escape(stay)}</p>
       <div class="ticket-barcode">${barcodeBars(stay)}</div>
-      <span class="bp-code">XO STAY · ${escape(stay.slice(0, 18).toUpperCase())}</span>
+      <span class="bp-code">숙소 · ${escape(stay.slice(0, 18).toUpperCase())}</span>
     </div>
   </div>`;
 }
@@ -863,7 +865,7 @@ function reservationVoucherId(title) {
 }
 
 function reservationRow(r) {
-  const tone = r.tone || "info";
+  const tone = ["info", "positive", "warn", "alert", "muted"].includes(r.tone) ? r.tone : "info";
   return `<div class="pass-ticket">
     <div class="pt-head">
       <span class="tone-dot ${tone}" aria-hidden="true"></span>
@@ -896,6 +898,246 @@ function actionButton(section) {
   const url = safeUrl(section.actionUrl);
   if (!url) return "";
   return `<a class="button small" href="${escape(url)}" target="_blank" rel="noopener">${escape(section.actionLabel || "열기")}</a>`;
+}
+
+const PREP_CHECKS_KEY = "xo-trip-prep";
+const PREP_ITEMS_KEY = "xo-trip-prep-items";
+const PREP_EMERGENCY_KEY = "xo-trip-emergency";
+const PREP_DEFAULT_GROUPS = [
+  ["서류", [
+    ["passport", "여권 유효기간 6개월 이상 남았는지 확인"],
+    ["entry", "입국 신고 준비 (일본은 Visit Japan Web)"],
+    ["insurance", "여행자보험 가입"],
+    ["bookings", "항공권·숙소 예약 확인"],
+  ]],
+  ["현지 준비", [
+    ["money", "환전 및 해외 결제 카드 준비"],
+    ["internet", "eSIM·유심·로밍 준비"],
+    ["transport", "공항에서 숙소까지 가는 방법 확인"],
+  ]],
+  ["짐", [
+    ["battery", "보조배터리 챙기기 (기내 휴대)"],
+    ["adapter", "충전기와 어댑터 챙기기 (일본은 100V A형)"],
+    ["medicine", "상비약 챙기기 (현지 반입 규정 확인)"],
+  ]],
+  ["출발 직전", [
+    ["check-in", "온라인 체크인"],
+    ["weather", "현지 날씨 확인"],
+    ["offline", "지도와 예약 내역 오프라인 저장"],
+  ]],
+];
+
+function prepStore(key) {
+  try {
+    const value = JSON.parse(localStorage.getItem(key));
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+function prepTripData(store, trip) {
+  return Object.hasOwn(store, trip.id) ? store[trip.id] || {} : {};
+}
+
+function savePrepTripData(key, trip, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify({ ...prepStore(key), [trip.id]: value }));
+    return true;
+  } catch {
+    toast("저장할 수 없어요. 브라우저 저장 공간을 확인해 주세요.");
+    return false;
+  }
+}
+
+function prepDepartureLabel(trip, today = new Date()) {
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(trip.startDate) ? Date.parse(trip.startDate) : NaN;
+  if (!Number.isFinite(date) || new Date(date).toISOString().slice(0, 10) !== trip.startDate) {
+    return "출발일 미정";
+  }
+  const localDay = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  const days = (date - localDay) / 86400000;
+  if (days === 0) return "오늘 출발";
+  return days > 0 ? `출발까지 ${days}일` : `출발 후 ${-days}일`;
+}
+
+function prepGroups(trip) {
+  const groups = trip.checklist.length
+    ? [["여행 체크리스트", trip.checklist.map(item => ({ ...item, key: "chk:" + item.key }))]]
+    : PREP_DEFAULT_GROUPS.map(([title, rows]) => [title, rows.map(([key, text]) => ({ key, text }))]);
+  const custom = Object.entries(prepTripData(prepStore(PREP_ITEMS_KEY), trip))
+    .filter(([key, text]) => key.startsWith("custom:") && typeof text === "string")
+    .map(([key, text]) => ({ key, text, custom: true }));
+  if (custom.length) groups.push(["내가 추가한 항목", custom]);
+  return groups;
+}
+
+function prepChecks(trip) {
+  return trip.checklist.length ? checklistMap(trip) : prepTripData(prepStore(PREP_CHECKS_KEY), trip);
+}
+
+function setPrepCheck(trip, key, checked) {
+  const previous = prepChecks(trip);
+  const next = { ...previous };
+  if (checked) next[key] = true;
+  else delete next[key];
+  if (!trip.checklist.length) return savePrepTripData(PREP_CHECKS_KEY, trip, next);
+
+  const hadChecks = Object.hasOwn(state.checklist, trip.id);
+  state.checklist[trip.id] = next;
+  if (save()) return true;
+  if (hadChecks) state.checklist[trip.id] = previous;
+  else delete state.checklist[trip.id];
+  return false;
+}
+
+function prepChecklistHtml(trip) {
+  const groups = prepGroups(trip);
+  const checked = prepChecks(trip);
+  const progress = prepProgress(groups, checked);
+  return `<div class="checklist-progress">
+    <span class="num-caption" data-prep-progress aria-live="polite">${progress.label}</span>
+    <span class="checklist-track" aria-hidden="true"><span class="checklist-fill" style="width:${progress.percent}%"></span></span>
+  </div>
+  ${groups.map(([title, items]) => `<div class="prep-group">
+    <h3>${escape(title)}</h3>
+    <ul class="checks">${items.map(item => `<li class="prep-check-line">
+      <label class="checkrow prep-check">
+        <input type="checkbox" data-prep-check value="${escape(item.key)}" ${checked[item.key] ? "checked" : ""}>
+        <span class="txt">${escape(item.text)}${item.due ? `<small class="meta">${escape(item.due)}</small>` : ""}</span>
+      </label>
+      ${item.custom ? `<button type="button" class="text-button danger prep-delete" data-action="prep-delete" data-key="${escape(item.key)}" aria-label="${escape(item.text)} 삭제">삭제</button>` : ""}
+    </li>`).join("")}</ul>
+  </div>`).join("")}
+  <form class="editor prep-add" data-prep-form="item">
+    <label for="prep-item-text">새 체크 항목</label>
+    <input id="prep-item-text" name="text" maxlength="100" placeholder="추가할 항목" required>
+    <button class="button" type="submit">추가</button>
+  </form>`;
+}
+
+function prepProgress(groups, checked) {
+  const keys = groups.flatMap(([, items]) => items.map(item => item.key));
+  const done = keys.filter(key => checked[key]).length;
+  return {
+    label: `${keys.length}개 중 ${done}개 완료`,
+    percent: keys.length ? done / keys.length * 100 : 0,
+  };
+}
+
+function refreshPrepChecks(trip) {
+  const card = document.getElementById("prep-checklist");
+  if (!card) return;
+  card.innerHTML = prepChecklistHtml(trip);
+  card.querySelector("#prep-item-text").focus();
+}
+
+const JAPAN_CONSULATE_PHONE = "+81-3-3455-2601";
+const PREP_EMERGENCY_FIELDS = [
+  ["name", "내 이름"],
+  ["bloodType", "혈액형"],
+  ["contactName", "한국 비상 연락처 이름"],
+  ["contactPhone", "한국 비상 연락처 전화번호", "tel"],
+  ["consulatePhone", "현지 대사관·영사관 전화번호", "tel"],
+  ["localPhone", "현지 긴급 번호 직접 지정", "tel"],
+  ["stayAddress", "숙소 주소"],
+  ["memo", "메모 (알레르기 등)", "textarea"],
+];
+const PREP_MEMO_WARNING = "여권번호 등 민감정보는 적지 마세요.";
+
+function prepEmergencyRegion(trip) {
+  const language = String(trip.languageCode || trip.language || "").toLowerCase().split(/[-_]/)[0];
+  const currency = tripCurrencyCode(trip);
+  if (currency === "JPY" || (!currency && language === "ja")) return "japan";
+  if (currency === "THB" || (!currency && language === "th")) return "thailand";
+  if (["EUR", "BGN", "CZK", "DKK", "HUF", "PLN", "RON", "SEK"].includes(currency)
+      || (!currency && ["fr", "de", "it", "es", "pt", "nl", "el", "pl", "sv"].includes(language))) return "eu";
+  return "";
+}
+
+function prepEmergencyData(trip) {
+  const region = prepEmergencyRegion(trip);
+  const saved = prepTripData(prepStore(PREP_EMERGENCY_KEY), trip);
+  return {
+    consulatePhone: region === "japan" ? JAPAN_CONSULATE_PHONE : "",
+    ...saved,
+  };
+}
+
+function prepEmergencyNumbers(region) {
+  if (region === "japan") return [["경찰", "110"], ["소방·구급", "119"]];
+  if (region === "thailand") return [["경찰", "191"], ["구급", "1669"]];
+  return [[region === "eu" ? "유럽연합 공통 긴급 번호" : "기본값 · 현지 번호 확인 필요", "112"]];
+}
+
+function prepDialNumber(value) {
+  const number = String(value || "").replace(/[\s().-]/g, "");
+  return /^\+?\d+$/.test(number) ? number : "";
+}
+
+function prepPhoneLink(value) {
+  const number = prepDialNumber(value);
+  return number ? `<a href="tel:${number}">${escape(value)}</a>` : escape(value || "미입력");
+}
+
+function prepConsulateHint(region, phone) {
+  return region === "japan" && prepDialNumber(phone) === prepDialNumber(JAPAN_CONSULATE_PHONE)
+    ? `<small class="meta">추천 번호 · 주일본 대한민국 대사관 영사과 (근무시간)</small>`
+    : "";
+}
+
+function prepEmergencyDetails(trip) {
+  const data = prepEmergencyData(trip);
+  const region = prepEmergencyRegion(trip);
+  const numbers = data.localPhone ? [["", data.localPhone]] : prepEmergencyNumbers(region);
+  const fields = [
+    ["이름 · 혈액형", escape([data.name, data.bloodType].filter(Boolean).join(" · ") || "미입력")],
+    ["한국 비상 연락처", `${data.contactName ? `<span>${escape(data.contactName)}</span>` : ""}${data.contactPhone || !data.contactName ? prepPhoneLink(data.contactPhone) : ""}`],
+    ["현지 대사관·영사관", prepPhoneLink(data.consulatePhone) + prepConsulateHint(region, data.consulatePhone)],
+    ["현지 긴급 번호", numbers.map(([label, number]) => `<span>${label ? escape(label) + " " : ""}${prepPhoneLink(number)}</span>`).join("")],
+    ["숙소 주소", escape(data.stayAddress || "미입력")],
+  ];
+  if (data.memo) fields.push(["메모", escape(data.memo)]);
+  return `<dl class="prep-emergency-details">${fields.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("")}</dl>`;
+}
+
+function prepEmergencyCard(trip) {
+  return prepEmergencyDetails(trip) + `<div class="prep-emergency-actions">
+    <button type="button" class="button--outline" aria-haspopup="dialog" data-action="prep-emergency-edit">카드 수정</button>
+    <button type="button" class="button--primary" aria-haspopup="dialog" data-action="prep-emergency-open">전체 화면</button>
+  </div>`;
+}
+
+function editPrepEmergency(trip) {
+  const data = prepEmergencyData(trip);
+  const region = prepEmergencyRegion(trip);
+  showDialog("비상 연락 카드 수정", `<form class="editor prep-emergency-editor" data-prep-form="emergency">
+    ${PREP_EMERGENCY_FIELDS.map(([key, label, type]) => {
+      const value = escape(data[key] || "");
+      if (type === "textarea") {
+        return `<label>${label}<textarea name="${key}" rows="3" maxlength="300" aria-describedby="prep-memo-warning">${value}</textarea>
+          <small class="prep-memo-warning" id="prep-memo-warning">${PREP_MEMO_WARNING}</small></label>`;
+      }
+      const hint = key === "consulatePhone" ? prepConsulateHint(region, data.consulatePhone) : "";
+      const localHint = key === "localPhone" ? `<small class="meta">비워 두면 기본 긴급 번호를 표시해요.</small>` : "";
+      return `<label>${label}<input type="${type || "text"}" name="${key}" maxlength="${type === "tel" ? 32 : 180}" value="${value}">${hint}${localHint}</label>`;
+    }).join("")}
+    <button type="submit" class="button--primary">저장</button>
+  </form>`);
+}
+
+function openPrepEmergency(trip) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "prep-emergency-full";
+  dialog.setAttribute("aria-labelledby", "prep-emergency-title");
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  dialog.innerHTML = `<div class="prep-full-body">
+    <header><h2 id="prep-emergency-title">비상 연락 카드</h2>
+      <form method="dialog"><button type="submit" class="button--outline" autofocus>닫기</button></form></header>
+    ${prepEmergencyDetails(trip)}
+  </div>`;
+  document.body.appendChild(dialog);
+  dialog.showModal();
 }
 
 function checklistCard(trip, title, list, prefix) {
@@ -939,21 +1181,21 @@ function rateTextOf(value) {
   return (v % 1 === 0) ? String(Math.round(v)) : v.toFixed(2);
 }
 function rateCardSection(trip) {
-  const unit = trip.currencyUnit || "엔";
+  const unit = trip.currencyUnit || trip.currency || "엔";
   const fallback = trip.krwPerUnit > 0 ? trip.krwPerUnit : 0;
   const rate = xoRate(trip.id, fallback, tripCurrencyCode(trip));
   const rateText = rateTextOf(rate);
   if (typeof refreshFx === "function") refreshFx();
   return sectionHeader("환율 계산기", "1" + unit + " = ?원") + `<div class="rate-card">
     <div class="rate-row">
-      <label class="rate-amount"><span class="rate-label">${escape(unit)}</span><input id="rate-amount" inputmode="decimal" placeholder="금액" oninput="xoRateCalc()"></label>
+      <label class="rate-amount"><span class="rate-label">${escape(unit)}</span><input id="rate-amount" inputmode="decimal" placeholder="금액" data-input-action="rate-calc"></label>
       <div class="rate-won"><span class="kicker">원화</span><span id="rate-won" class="num-display">—</span></div>
     </div>
-    <div class="rate-chips">${[1000, 5000, 10000, 50000].map(v => `<button type="button" class="rate-chip" onclick="xoRateSet(${v})">${v.toLocaleString()}</button>`).join("")}</div>
+    <div class="rate-chips">${[1000, 5000, 10000, 50000].map(v => `<button type="button" class="rate-chip" data-action="rate-set" data-value="${v}">${v.toLocaleString()}</button>`).join("")}</div>
     <div class="hairline"></div>
     <div class="rate-row rate-edit">
       <span class="num-caption">1${escape(unit)} =</span>
-      <input id="rate-value" inputmode="decimal" value="${escape(rateText)}" oninput="xoRateSave()">
+      <input id="rate-value" inputmode="decimal" value="${escape(rateText)}" data-input-action="rate-save">
       <span class="num-caption" id="rate-hundred"></span>
     </div>
     <p class="meta" id="rate-min"></p>
@@ -964,7 +1206,7 @@ function rateCardSection(trip) {
 globalThis.xoRateCalc = function () {
   const trip = activeTrip();
   if (!trip) return;
-  const unit = trip.currencyUnit || "엔";
+  const unit = trip.currencyUnit || trip.currency || "엔";
   const fallback = trip.krwPerUnit > 0 ? trip.krwPerUnit : 0;
   const rate = xoRate(trip.id, fallback, tripCurrencyCode(trip));
   const amount = Number($("#rate-amount")?.value) || 0;
@@ -979,7 +1221,7 @@ globalThis.xoRateSave = function () {
   const trip = activeTrip();
   if (!trip) return;
   const v = Number($("#rate-value")?.value) || 0;
-  const unit = trip.currencyUnit || "엔";
+  const unit = trip.currencyUnit || trip.currency || "엔";
   const fallback = trip.krwPerUnit > 0 ? trip.krwPerUnit : 0;
   if (v > 0) xoSetRate(trip.id, v);
   const rate = v > 0 ? v : xoRate(trip.id, fallback, tripCurrencyCode(trip));
@@ -998,18 +1240,45 @@ function xoRateHints(unit, rate) {
 
 // ---- 티켓 편집 · 체크리스트 · 삭제 ----------------------------------------
 
+// 항공편처럼 보이는 제목·구간은 저장 시 구분을 '항공'으로 자동 전환한다.
+const FLIGHT_CODE_RE = /\b(?:[A-Z]{2}|[0-9][A-Z]|[A-Z][0-9])\s?\d{2,4}\b/;
+function looksLikeFlight(text) {
+  const s = String(text || "");
+  if (FLIGHT_CODE_RE.test(s)) return true;
+  return /(?:→|->)/.test(s) && /\b\d{1,2}:\d{2}\b/.test(s);
+}
+document.addEventListener("submit", event => {
+  const form = event.target;
+  if (!form || form.dataset.form !== "ticket") return;
+  const typeSel = form.querySelector('select[name="type"]');
+  if (!typeSel || typeSel.value === "flight") return;
+  const data = new FormData(form);
+  const text = `${data.get("title") || ""} ${data.get("subtitle") || ""}`;
+  if (looksLikeFlight(text)) typeSel.value = "flight";
+}, true);
+
+// 예약·티켓 코드를 복사하면 토스트로 알린다 (app.js 의 copy 핸들러보다 먼저 실행).
+document.addEventListener("click", event => {
+  const btn = event.target.closest('[data-action="copy"]');
+  if (!btn || !btn.classList.contains("code-chip")) return;
+  if (typeof copyToClipboard !== "function") return;
+  if (copyToClipboard(btn.dataset.copy || "") && typeof toast === "function") {
+    toast("예약 번호를 복사했어요");
+  }
+}, true);
+
 function openTicketEditor(t) {
   const value = t || { id: "", type: "booking", title: "", subtitle: "", code: "", url: "", note: "", phone: "" };
   showDialog(t ? "티켓·예약 수정" : "티켓·예약 추가", `<form class="editor" data-form="ticket" data-id="${escape(t?.id || "")}">
     <label>구분<select name="type">${Object.entries(TYPE_LABEL).map(([k, l]) => `<option value="${k}" ${value.type === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
     <label>제목<input name="title" maxlength="120" value="${escape(value.title)}" required></label>
-    <label>시간·구간·좌석<input name="subtitle" maxlength="200" value="${escape(value.subtitle)}" placeholder="예: 1/10(금) 09:30 인천 → 13:30 도착공항 32A"></label>
-    <label>예약번호·코드<input name="code" maxlength="80" value="${escape(value.code)}"></label>
+    <label>시간·구간·좌석<input name="subtitle" maxlength="200" value="${escape(value.subtitle)}" placeholder="예: 1/10(일) 09:30 인천 → 13:30 도착공항 KE123 32A"></label>
+    <label>예약 번호·코드<input name="code" maxlength="80" value="${escape(value.code)}"></label>
     <label>링크 URL<input name="url" maxlength="300" value="${escape(value.url)}"></label>
     <label>전화<input name="phone" maxlength="30" value="${escape(value.phone)}"></label>
     <label>메모<textarea name="note" rows="3" maxlength="500">${escape(value.note)}</textarea></label>
     <button class="button">${t ? "저장" : "추가"}</button>
-    ${t ? `<button type="button" class="remove" data-action="ticket-delete" data-id="${escape(t.id)}">이 티켓 삭제</button>` : ""}</form>`);
+    ${t ? `<button type="button" class="remove" data-action="ticket-delete" data-id="${escape(t.id)}">티켓·예약 삭제</button>` : ""}</form>`);
 }
 
 function toggleChecklist(key) {
@@ -1031,12 +1300,86 @@ function deleteTicket(id) {
 
 // ---- 패스 전용 이벤트 ------------------------------------------------------
 
+document.addEventListener("change", event => {
+  const input = event.target;
+  if (!input.matches("[data-prep-check]")) return;
+  const trip = activeTrip();
+  if (!trip || !setPrepCheck(trip, input.value, input.checked)) {
+    input.checked = !input.checked;
+    return;
+  }
+  const card = input.closest("#prep-checklist");
+  const progress = prepProgress(prepGroups(trip), prepChecks(trip));
+  card.querySelector("[data-prep-progress]").textContent = progress.label;
+  card.querySelector(".checklist-fill").style.width = `${progress.percent}%`;
+});
+
+document.addEventListener("submit", event => {
+  const form = event.target;
+  const kind = form.dataset.prepForm;
+  if (!kind) return;
+  event.preventDefault();
+  const trip = activeTrip();
+  if (!trip) return;
+  if (kind === "item") {
+    const input = form.elements.text;
+    const text = input.value.trim();
+    if (!text) {
+      toast("추가할 항목을 입력해 주세요.");
+      input.focus();
+      return;
+    }
+    const custom = prepTripData(prepStore(PREP_ITEMS_KEY), trip);
+    const key = "custom:" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+    if (savePrepTripData(PREP_ITEMS_KEY, trip, { ...custom, [key]: text })) refreshPrepChecks(trip);
+    return;
+  }
+  if (kind === "emergency") {
+    const data = {};
+    for (const [key, , type] of PREP_EMERGENCY_FIELDS) {
+      const input = form.elements[key];
+      data[key] = input.value.trim();
+      if (type === "tel" && data[key] && !prepDialNumber(data[key])) {
+        toast("전화번호 형식을 확인해 주세요.");
+        input.focus();
+        return;
+      }
+    }
+    if (!savePrepTripData(PREP_EMERGENCY_KEY, trip, data)) return;
+    closeDialog();
+    const card = document.getElementById("prep-emergency");
+    if (card) {
+      card.innerHTML = prepEmergencyCard(trip);
+      card.querySelector('[data-action="prep-emergency-edit"]').focus();
+    }
+    toast("비상 연락 카드를 저장했어요.");
+  }
+});
+
 document.addEventListener("click", async event => {
   const btn = event.target.closest("[data-action]");
   if (!btn) return;
   const action = btn.dataset.action;
   const trip = activeTrip();
   switch (action) {
+    case "prep-delete": {
+      if (!trip) break;
+      const key = btn.dataset.key;
+      const custom = { ...prepTripData(prepStore(PREP_ITEMS_KEY), trip) };
+      if (!key.startsWith("custom:") || !Object.hasOwn(custom, key)) break;
+      delete custom[key];
+      if (savePrepTripData(PREP_ITEMS_KEY, trip, custom)) {
+        if (prepChecks(trip)[key]) setPrepCheck(trip, key, false);
+        refreshPrepChecks(trip);
+      }
+      break;
+    }
+    case "prep-emergency-edit":
+      if (trip) editPrepEmergency(trip);
+      break;
+    case "prep-emergency-open":
+      if (trip) openPrepEmergency(trip);
+      break;
     case "quick-pass":
       openQuickPass();
       break;
@@ -1105,7 +1448,7 @@ document.addEventListener("click", async event => {
     case "blog-copy": {
       const spend = archiveSpend(trip);
       const ok = copyToClipboard(blogText(trip, itemsOf(trip), spend.yen, spend.krw));
-      toast(ok ? "블로그 글을 복사했습니다" : "복사하지 못했습니다");
+      toast(ok ? "블로그 글을 복사했어요" : "복사하지 못했어요");
       break;
     }
     case "insta-save":

@@ -163,7 +163,7 @@ function statusPanel(trip) {
       ${next
         ? `<button type="button" class="status-headline status-link" data-action="next-open" data-id="${escape(next.id)}">다음 일정 · ${escape(next.time)}  ${escape(next.title)}</button>`
         : `<p class="status-headline">오늘 일정을 모두 마쳤습니다</p>`}
-      <p class="meta">${next ? "탭하면 상세를 엽니다" : "바우처·티켓은 패스 탭에 있습니다"}</p>
+      <p class="meta">${next ? "누르면 일정 상세를 볼 수 있어요" : "바우처와 티켓은 하단 패스에서 볼 수 있어요"}</p>
     </div>`;
   }
   if (phase === "AFTER") {
@@ -236,7 +236,7 @@ function dayTabs(trip, items, current) {
     const dateLine = [d.date, d.weekday].filter(Boolean).join(" ");
     const sub = [dateLine, count ? `${count}곳` : ""].filter(Boolean).join(" · ");
     return `<button type="button" class="daytab ${d.index === current ? "on" : ""}" data-action="day" data-day="${d.index}">
-      <strong>DAY ${d.index}</strong>
+      <strong>${d.index}일차</strong>
       <span class="day-rule" aria-hidden="true"></span>
       <small>${escape(sub)}</small></button>`;
   }).join("")}</div>`;
@@ -270,7 +270,7 @@ function iconRow(trip) {
     </div>`;
   }
   return `<div class="icon-row labeled-row">
-    ${labeledIcon(icon("place"), "가 볼 곳", "spots-open")}
+    ${labeledIcon(icon("place"), "추천 장소", "spots-open")}
     ${labeledIcon(icon("map"), "동선", "day-route")}
     ${labeledIcon(icon("group"), "일행 위치", "mates-locate")}
     ${labeledIcon(icon("flight"), "출국 준비", "offline-prep")}
@@ -394,7 +394,7 @@ function timelineRow(trip, item, index, count, leg, isDone, cancelled, isNext) {
           <time>${escape(item.time || "—")}</time>
           <span class="stop-cat">${escape(cat)}</span>
           ${item.isFixedTime ? `<span class="tag-pin" title="고정 시간">${icon("push_pin")}</span>` : ""}
-          ${item.together ? `<span class="tag-pin" title="같이 가는 사람과 함께">${icon("group")}</span>` : ""}
+          ${item.together ? `<span class="tag-pin" title="일행과 함께">${icon("group")}</span>` : ""}
           ${status ? `<span class="tag ${escape(tone)}">${escape(status)}</span>` : ""}
           ${editing ? "" : `<button type="button" class="stop-check" data-action="done" data-id="${escape(item.id)}" aria-pressed="${isDone}" aria-label="완료"><span aria-hidden="true">${isDone ? "✓" : ""}</span></button>`}
         </div>
@@ -417,18 +417,23 @@ function isMovementStop(item) {
   return item.cat === "MOVE" || item.cat === "WALK" || /항공|비행기|출국|귀국|이동/.test(item.title || "");
 }
 
+// 현지어로 적어 둔 이름·주소. 택시 기사나 점원에게 보여 줄 때 쓴다.
+function localPlaceOf(item) {
+  return String(item.nameLocal || "").trim() || String(item.address || "").trim();
+}
+
 function japaneseNameOf(item) {
   const m = /[（(]([^()（）]*[ぁ-んァ-ヶ一-龯][^()（）]*)[)）]/.exec(item.title || "");
   const jp = m ? m[1].trim() : "";
-  return jp || item.mapQuery || item.title || "";
+  return jp || localPlaceOf(item) || item.mapQuery || item.title || "";
 }
 
 function directionsUrl(item) {
-  const q = item.mapQuery || item.title || "";
+  const q = localPlaceOf(item) || item.mapQuery || item.title || "";
   return "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(q);
 }
 function taxiUrl(item) {
-  const q = item.mapQuery || item.title || "";
+  const q = localPlaceOf(item) || item.mapQuery || item.title || "";
   return "https://m.uber.com/ul/?action=setPickup&pickup=my_location&dropoff[formatted_address]=" + encodeURIComponent(q);
 }
 function placeLabelOf(item) {
@@ -458,7 +463,8 @@ function renderItemDetail() {
   const links = ticketMatcherRelated(item, ticketsOf(trip), trip.reservations || []);
   const wishes = relatedWishes(item, wishOf(trip));
   const mates = state.mates || [];
-  const addr = item.mapQuery || item.title || "";
+  const addr = item.address || localPlaceOf(item) || item.mapQuery || item.title || "";
+  const localPlace = [String(item.nameLocal || "").trim(), String(item.address || "").trim()].filter(Boolean).join(" · ");
   const cat = catLabel(trip, item.cat);
 
   $("#sheet-body").innerHTML = `
@@ -468,6 +474,7 @@ function renderItemDetail() {
         <h2 id="sheet-title">${escape(item.title)}</h2>
         <button type="button" class="sheet-close" data-action="sheet-close" aria-label="닫기">${icon("close")}</button>
       </div>
+      ${localPlace ? `<p class="detail-local" style="display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;margin:4px 0 0"><span class="meta">현지어</span><span lang="${escape(lang)}">${escape(localPlace)}</span></p>` : ""}
     </div>
     <div class="detail-body">
       <div class="detail-head">
@@ -478,9 +485,9 @@ function renderItemDetail() {
       ${showCost ? `<div class="detail-cost"><span class="amount">${escape(money(item.cost, trip))}</span>${krw(item.cost, trip) ? `<span class="meta">${escape(krw(item.cost, trip))}</span>` : ""}</div>` : ""}
       ${item.route ? `<div class="detail-kicker">이동</div>${String(item.route).split("\n").filter(l => l.trim()).map(l => `<div class="detail-route-line"><span class="meta">·</span><span>${escape(stripEmojiLocal(l))}</span></div>`).join("")}` : ""}
       ${item.memo ? `<div class="detail-kicker">메모</div><div class="detail-block">${escape(stripEmojiLocal(item.memo))}</div>` : ""}
-      <div class="detail-kicker">함께 하는 일정</div>
+      <div class="detail-kicker">함께하는 일정</div>
       <div class="together-row">
-        <span class="switch-label">${item.together ? "같이 가는 사람과 함께하는 일정" : "나만 보는 일정"}</span>
+        <span class="switch-label">${item.together ? "일행과 함께하는 일정" : "나만 보는 일정"}</span>
         <button type="button" class="filter-pill ${item.together ? "on" : ""}" data-action="together-toggle" data-id="${escape(item.id)}" data-on="${!item.together}" aria-pressed="${item.together}">${item.together ? "함께" : "나만"}</button>
       </div>
       ${item.together && mates.length > 1 ? `<div class="mate-pills">${mates.map(m => {
@@ -489,12 +496,12 @@ function renderItemDetail() {
         return `<button type="button" class="filter-pill ${sel ? "on" : ""}" data-action="together-mate" data-id="${escape(item.id)}" data-mate="${escape(m)}" aria-pressed="${sel}">${escape(m)}</button>`;
       }).join("")}</div>` : ""}
       <div class="detail-kicker">바우처 · 티켓 · 쿠폰</div>
-      ${links.length ? links.map(l => linkedTicketHtml(l)).join("") : `<p class="meta detail-block">이 일정에 연결된 티켓·쿠폰이 없습니다. 패스 탭에서 추가하면 여기에도 나타납니다.</p>`}
-      <div class="detail-kicker">이 장소에서 살 것</div>
-      ${wishes.length ? wishes.map(w => wishInlineHtml(w, trip)).join("") : `<p class="meta detail-block">이 장소와 연결된 위시리스트가 없습니다.</p>`}
-      <button type="button" class="detail-addwish" data-action="detail-add-wish" data-id="${escape(item.id)}">+ 이 장소 살 것 추가</button>
+      ${links.length ? links.map(l => linkedTicketHtml(l)).join("") : `<p class="meta detail-block">이 일정에 연결된 티켓·쿠폰이 없어요. 하단 패스의 티켓·예약 탭에서 추가하면 여기에도 보여요.</p>`}
+      <div class="detail-kicker">이곳에서 살 것</div>
+      ${wishes.length ? wishes.map(w => wishInlineHtml(w, trip)).join("") : `<p class="meta detail-block">이곳에서 살 것이 없어요.</p>`}
+      <button type="button" class="detail-addwish" data-action="detail-add-wish" data-id="${escape(item.id)}">+ 이곳에서 살 것 추가</button>
       <div class="detail-actions">
-        <a class="button" href="${escape(directionsUrl(item))}" target="_blank" rel="noopener">${icon("place")}구글맵 길찾기</a>
+        <a class="button" href="${escape(directionsUrl(item))}" target="_blank" rel="noopener">${icon("place")}구글 지도 길찾기</a>
         <div class="detail-row">
           <a class="button--outline" href="${escape(model.mapUrl(item))}" target="_blank" rel="noopener">지도</a>
           <button type="button" class="button--outline" data-action="detail-phrases">${icon("translate")}회화</button>
@@ -693,11 +700,11 @@ function renderSpotsSheet() {
   const trip = activeTrip();
   const spots = trip.spots || [];
   $("#sheet-body").innerHTML = `
-    ${sheetHeadHtml("가 볼 곳", `추천 장소 ${spots.length}곳`, "")}
+    ${sheetHeadHtml("추천 장소", `추천 장소 ${spots.length}곳`, "")}
     ${spots.length ? `<div class="sheet-pad">
       <input class="spots-search" type="search" placeholder="장소 · 주소 · 메모 검색" value="${escape(spotsQuery)}" data-spots-query>
     </div>
-    <div id="spots-results">${spotsResultsHtml(trip)}</div>` : `<p class="sheet-pad empty">이 여행에 저장된 추천 장소가 아직 없어요. AI로 일정을 만들 때 가 볼 곳도 추천해 달라고 해 보세요.</p>`}`;
+    <div id="spots-results">${spotsResultsHtml(trip)}</div>` : `<p class="sheet-pad empty">이 여행에 저장된 추천 장소가 아직 없어요. AI로 일정을 만들 때 추천 장소도 함께 요청해 보세요.</p>`}`;
   openSheet();
 }
 function spotPoint(s) {
@@ -782,7 +789,7 @@ function addSpotToDay(spotName, nd) {
     status: "", statusTone: "none",
     memo: spot.memo || "",
     mapQuery: spot.place || "",
-    durationMinutes: model.defaultDuration(cat),
+    durationMinutes: model.itemDefaultDuration({ cat, title: spot.name }),
     isFixedTime: false,
     lat: spot.lat ?? null, lon: spot.lon ?? null,
     together: false, togetherMates: [],
@@ -790,7 +797,7 @@ function addSpotToDay(spotName, nd) {
   setItems(trip, model.addItem(itemsOf(trip), item));
   closeDialog();
   closeSheet();
-  toast(`${nd}일차 맨 뒤에 추가했습니다`);
+  toast(`${nd}일차 맨 뒤에 추가했어요`);
   render();
 }
 
@@ -801,10 +808,10 @@ function openOfflinePrep() {
   const t = ticketsOf(trip).length;
   const r = (trip.reservations || []).length;
   $("#sheet-body").innerHTML = `
-    ${sheetHeadHtml("오프라인 준비", "출국 준비", "첫 방문 후에는 오프라인에서도 동작합니다")}
+    ${sheetHeadHtml("오프라인 준비", "출국 준비", "인터넷에 연결한 상태로 한 번 열어 두면 오프라인에서도 쓸 수 있어요")}
     <div class="sheet-pad">
       <p>웹 앱은 한 번 열면 이후 오프라인에서도 동작합니다.</p>
-      <p class="meta detail-block">이 기기에 저장된 티켓 ${t}건 · 예약 ${r}건. 일정·쇼핑·체크리스트도 함께 저장됩니다.</p>
+      <p class="meta detail-block">이 기기에 저장된 티켓 ${t}건 · 예약 ${r}건. 일정·쇼핑·체크리스트도 함께 저장돼요.</p>
     </div>`;
   openSheet();
 }
@@ -833,43 +840,53 @@ function openMatesLocate() {
   $("#sheet-body").innerHTML = `
     ${sheetHeadHtml("일행 위치", "일행 위치 확인", "")}
     <div class="sheet-pad">
-      <p class="meta detail-block">구글 지도의 위치 공유로 일행 위치를 봅니다.</p>
+      <p class="meta detail-block">구글 지도의 위치 공유에서 일행 위치를 볼 수 있어요.</p>
       <a class="button" href="https://www.google.com/maps" target="_blank" rel="noopener">${icon("map")}구글 지도 열기</a>
     </div>
     <div class="locate-guide">
       <ol class="locate-steps">
         <li><span>구글 지도 오른쪽 위 <b>내 프로필 사진</b> → <b>위치 공유</b></span></li>
-        <li><span>처음 한 번: <b>새로 공유</b> → 일행 선택 → 기간 <b>여행 끝날 때까지</b></span></li>
-        <li><span>다음부터는 위치 공유 화면에서 일행 위치가 바로 보입니다.</span></li>
+        <li><span>처음 한 번: <b>새로 공유</b> → 일행 고르기 → 기간 <b>여행 끝날 때까지</b></span></li>
+        <li><span>다음부터는 위치 공유 화면에서 일행 위치를 바로 볼 수 있어요.</span></li>
       </ol>
     </div>`;
   openSheet();
 }
 
-function recalcChanges(trip) {
-  const items = itemsOf(trip);
-  const next = model.recalculate(items, day);
-  const before = new Map(items.map(item => [item.id, item.time]));
-  return next
-    .filter(item => item.day === day)
-    .filter(item => (before.get(item.id) ?? "") !== item.time)
-    .map(item => ({ id: item.id, from: before.get(item.id) || "", to: item.time, title: item.title || "제목 없음" }));
-}
-
 function openRecalcPreview() {
   const trip = activeTrip();
   if (!trip) return;
-  const changes = recalcChanges(trip);
+  const items = itemsOf(trip);
+  const before = new Map(items.map(item => [item.id, item.time]));
+  const plan = model.recalculatePreview(items, day);
+  const changes = plan.entries
+    .map(entry => ({
+      id: entry.id,
+      from: before.get(entry.id) || "",
+      to: model.formatTime(entry.start),
+      title: entry.title,
+      entry,
+    }))
+    .filter(change => change.from !== change.to);
+  const warningLines = plan.dayWarnings.slice();
+  plan.entries.forEach(entry => entry.warnings.forEach(warning => warningLines.push(`${entry.title} · ${warning}`)));
+  const warnings = warningLines.length
+    ? `<ul class="recalc-warnings">${warningLines.map(line => `<li class="meta">${escape(line)}</li>`).join("")}</ul>`
+    : "";
   const list = changes.length
-    ? `<ul class="recalc-list">${changes.map(c => `<li>
+    ? `<ul class="recalc-list">${changes.map(c => {
+        const travel = c.entry.travelMinutes > 0
+          ? `<span class="recalc-travel meta">+이동 약 ${c.entry.travelMinutes}분</span>` : "";
+        return `<li>
         <span class="recalc-from">${escape(c.from || "미정")}</span>
         <span class="recalc-arrow" aria-hidden="true">→</span>
         <span class="recalc-to">${escape(c.to)}</span>
-        <span class="recalc-title">${escape(c.title)}</span></li>`).join("")}</ul>`
+        <span class="recalc-title">${escape(c.title)}</span>${travel}</li>`;
+      }).join("")}</ul>`
     : `<p class="meta">바뀌는 일정이 없어요</p>`;
   $("#sheet-body").innerHTML = `
-    ${sheetHeadHtml("일정", "시간 정리 미리보기", day + "일차 · 앞 일정 시간에 맞춰 다시 계산합니다")}
-    <div class="sheet-pad">${list}</div>
+    ${sheetHeadHtml("일정", "시간 정리 미리보기", day + "일차 · 앞 일정 시간과 이동 시간에 맞춰 다시 계산합니다")}
+    <div class="sheet-pad">${warnings}${list}</div>
     <div class="ai-bottom">
       <div class="ai-bottom-row">
         <button type="button" class="text-button" data-action="recalc-cancel">취소</button>
@@ -919,7 +936,7 @@ function restoreDay(dayIndex) {
   setItems(trip, merged);
   closeDialog();
   render();
-  toast(`${dayIndex}일차를 원본으로 되돌렸습니다`);
+  toast(`${dayIndex}일차를 원본으로 되돌렸어요`);
 }
 
 function openMoveDay(item) {
@@ -933,14 +950,14 @@ function moveItemToDay(id, nd) {
   const trip = activeTrip();
   setItems(trip, model.moveToDay(itemsOf(trip), id, nd));
   closeDialog();
-  toast(`${nd}일차로 옮겼습니다`);
+  toast(`${nd}일차로 옮겼어요`);
   render();
 }
 
-// '이 장소에서 살 것 추가' — 가게 이름을 미리 채운 새 위시 편집기.
+// '이곳에서 살 것 추가' — 가게 이름을 미리 채운 새 위시 편집기.
 function openPrefillWishEditor(shop) {
   const trip = activeTrip();
-  showDialog("사고 싶은 것 추가", `<form class="editor" data-form="wish" data-id="">
+  showDialog("살 것 추가", `<form class="editor" data-form="wish" data-id="">
     <label>품목<input name="name" maxlength="80" required></label>
     <label>예상 금액 (${escape(trip.currencyUnit || trip.currency || "")})<input name="yen" type="number" min="0" max="10000000" value=""></label>
     <label>가게<input name="shop" maxlength="80" value="${escape(shop)}"></label>
@@ -1025,7 +1042,7 @@ function suggestedTime(dayIndex) {
   if (!last) return "09:00";
   const start = model.parseTime(last.time);
   if (start == null) return "09:00";
-  return model.formatTime(start + (last.durationMinutes || model.defaultDuration(last.cat)) + model.bufferAfter(last.cat));
+  return model.formatTime(start + (last.durationMinutes || model.itemDefaultDuration(last)) + model.bufferAfter(last.cat));
 }
 
 function openItemEditor(item) {
@@ -1033,7 +1050,7 @@ function openItemEditor(item) {
   const isNew = !item;
   const value = item || {
     day, time: suggestedTime(day), cat: (categoriesOf(trip).find(c => c.key === "MISC") || categoriesOf(trip)[0] || {}).key || "MISC", title: "", route: "",
-    memo: "", mapQuery: "", cost: null, durationMinutes: 30, isFixedTime: false, together: false,
+    memo: "", mapQuery: "", nameLocal: "", address: "", cost: null, durationMinutes: 30, isFixedTime: false, together: false,
   };
   showDialog(isNew ? "일정 추가" : "일정 수정", `<form class="editor item-editor" data-form="item" data-id="${escape(item?.id || "")}">
     <div class="item-editor-fields">
@@ -1044,12 +1061,14 @@ function openItemEditor(item) {
       </div>
       <label>카테고리<select name="cat">${categoriesOf(trip).map(c => `<option value="${escape(c.key)}" ${c.key === value.cat ? "selected" : ""}>${escape(c.label)}</option>`).join("")}</select></label>
       <label>메모<textarea name="memo" rows="2" maxlength="1000" placeholder="예: 입구에서 만나기">${escape(value.memo)}</textarea></label>
-      <label class="inline"><input type="checkbox" name="together" ${value.together ? "checked" : ""}> 같이 가는 사람과 함께하는 일정</label>
+      <label class="inline"><input type="checkbox" name="together" ${value.together ? "checked" : ""}> 일행과 함께하는 일정</label>
       <details class="item-editor-more">
         <summary>더 보기</summary>
         <div class="item-editor-options">
           <label>이동 경로<input name="route" maxlength="300" value="${escape(value.route)}" placeholder="예: 아사쿠사역에서 도보 5분"></label>
           <label>지도 검색어<input name="mapQuery" maxlength="300" value="${escape(value.mapQuery)}" placeholder="예: 센소지 또는 주소"></label>
+          <label>현지어 이름 (택시·점원에게 보여 줄 이름)<input name="nameLocal" maxlength="300" value="${escape(value.nameLocal || "")}" placeholder="예: 伏見稲荷大社"></label>
+          <label>현지 주소<input name="address" maxlength="300" value="${escape(value.address || "")}" placeholder="예: 京都市伏見区深草藪之内町68"></label>
           <div class="editor-columns">
             <label>비용<input name="cost" type="number" min="0" max="100000000" value="${value.cost != null ? value.cost : ""}" placeholder="예: 1500"></label>
             <label>소요 시간(분)<input name="duration" type="number" min="1" max="1440" value="${value.durationMinutes || model.defaultDuration(value.cat)}"></label>
@@ -1157,7 +1176,7 @@ document.addEventListener("click", event => {
       if (w) openPurchase(w);
       break;
     }
-    case "summary-card": toast("웹 버전에서는 요약 카드를 아직 만들지 못합니다."); break;
+    case "summary-card": toast("웹 버전에서는 아직 요약 카드를 만들 수 없어요."); break;
   }
 });
 
@@ -1168,5 +1187,31 @@ document.addEventListener("input", event => {
     updateSpotsList();
   }
 });
+
+// 일정 저장은 app.js가 폼에서 읽을 필드를 정해 두고 처리한다. 여기서 추가한
+// 현지어 이름·주소도 함께 저장되도록, 제출 직전에 그 값을 현재 일정에 실어 둔다.
+// app.js는 기존 일정 값을 펼쳐 쓰므로 두 필드가 그대로 남는다. 새 일정은 같은 id로
+// 자리를 하나 만들어 두어 app.js가 '기존 일정'으로 보고 채우게 한다(저장은 app.js가 한 번만).
+document.addEventListener("submit", event => {
+  const form = event.target;
+  if (!form || form.dataset.form !== "item") return;
+  const trip = activeTrip();
+  if (!trip) return;
+  const values = new FormData(form);
+  const nameLocal = String(values.get("nameLocal") || "").trim();
+  const address = String(values.get("address") || "").trim();
+  const items = itemsOf(trip);
+  const id = form.dataset.id;
+  const existing = id ? items.find(item => item.id === id) : null;
+  if (existing) {
+    state.items[trip.id] = model.updateItem(items, { ...existing, nameLocal, address });
+    return;
+  }
+  const newId = "web_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 8);
+  form.dataset.id = newId;
+  state.items[trip.id] = model.addItem(items, {
+    id: newId, day: Number(values.get("day")) || 1, nameLocal, address,
+  });
+}, true);
 
 document.querySelector("#sheet").addEventListener("close", () => { detailId = null; });

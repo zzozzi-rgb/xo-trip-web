@@ -101,6 +101,16 @@ globalThis.XO_PHRASES = (() => {
     card("이게 뭐예요", "これは何ですか？", "코레와 난데스카", "이게 뭐예요?"),
   ];
 
+  const jaEmergency = [
+    card("병원", "病院に行きたいです。", "뵤-인니 이키타이데스", "병원에 가고 싶어요"),
+    card("아이가 열이 나요", "子どもが熱を出しました。", "코도모가 네쓰오 다시마시타", "아이가 열이 나요"),
+    card("약국", "薬局はどこですか？", "얏쿄쿠와 도코데스카", "약국이 어디예요?"),
+    card("여권 분실", "パスポートをなくしました。", "파스포-토오 나쿠시마시타", "여권을 잃어버렸어요"),
+    card("아이를 잃어버렸어요", "子どもが迷子になりました。", "코도모가 마이고니 나리마시타", "아이를 잃어버렸어요"),
+    card("경찰 불러 주세요", "警察を呼んでください。", "케-사쓰오 욘데 쿠다사이", "경찰을 불러 주세요"),
+    card("구급차", "救急車を呼んでください。", "큐-큐-샤오 욘데 쿠다사이", "구급차를 불러 주세요"),
+  ];
+
   const packs = {
     ja: {
       code: "ja",
@@ -115,6 +125,7 @@ globalThis.XO_PHRASES = (() => {
         stay: jaStay,
         move: jaMove,
         basic: jaBasic,
+        emergency: jaEmergency,
       },
     },
 
@@ -166,6 +177,8 @@ globalThis.XO_PHRASES = (() => {
           card("병원·구급차", "I need a hospital.\nPlease call an ambulance.", "아이 니드 어 하스피틀. 플리즈 콜 언 앰뷸런스", "병원에 가야 해요. 구급차를 불러 주세요"),
           card("약국", "Where is the nearest pharmacy?", "웨어 이즈 더 니어리스트 파마시", "가장 가까운 약국이 어디예요?"),
           card("여권 분실", "I lost my passport.", "아이 로스트 마이 패스포트", "여권을 잃어버렸어요"),
+          card("아이 열", "My child has a fever.", "마이 차일드 해즈 어 피버", "아이가 열이 나요"),
+          card("아이 미아", "My child is missing.", "마이 차일드 이즈 미싱", "아이를 잃어버렸어요"),
         ],
       },
     },
@@ -218,6 +231,8 @@ globalThis.XO_PHRASES = (() => {
           card("병원·구급차", "ผมต้องไปโรงพยาบาล ช่วยเรียกรถพยาบาลด้วยครับ", "폼 똥 빠이 롱파야반, 추아이 리악 롯파야반 두아이 크랍", "병원에 가야 해요. 구급차를 불러 주세요"),
           card("약국", "ร้านขายยาที่ใกล้ที่สุดอยู่ที่ไหนครับ", "란 카이야 티 글라이 티쑤 유 티나이 크랍", "가장 가까운 약국이 어디예요?"),
           card("여권 분실", "พาสปอร์ตหายครับ", "파삿뽀 하이 크랍", "여권을 잃어버렸어요"),
+          card("아이 열", "ลูกของผมมีไข้ครับ", "룩 콩 폼 미 카이 크랍", "아이가 열이 나요"),
+          card("아이 미아", "ลูกของผมหลงหายครับ", "룩 콩 폼 롱 하이 크랍", "아이를 잃어버렸어요"),
         ],
       },
     },
@@ -270,6 +285,8 @@ globalThis.XO_PHRASES = (() => {
           card("병원·구급차", "J'ai besoin d'un médecin.\nAppelez une ambulance, s'il vous plaît.", "제 브장 됭 메드쌩. 아플레 윈 앙뷜랑스, 실부플레", "의사가 필요해요. 구급차를 불러 주세요"),
           card("약국", "Où est la pharmacie la plus proche ?", "우 에 라 파르마시 라 플뤼 프로슈", "가장 가까운 약국이 어디예요?"),
           card("여권 분실", "J'ai perdu mon passeport.", "제 페르뒤 몽 파스포르", "여권을 잃어버렸어요"),
+          card("아이 열", "Mon enfant a de la fièvre.", "몽낭팡 아 드 라 피에브르", "아이가 열이 나요"),
+          card("아이 미아", "Mon enfant a disparu.", "몽낭팡 아 디스파뤼", "아이를 잃어버렸어요"),
         ],
       },
     },
@@ -337,43 +354,76 @@ globalThis.XO_PHRASES = (() => {
   }
 
   // ---- 이 여행 장소 카드 (일정에서 자동으로, 저장하지 않음) -------------------
-  // 장소가 적힌 일정이 3개 이상일 때만 만든다. 큰 글씨는 지도 검색어(현지어 이름·주소) 그대로.
+  // 현지어 이름(nameLocal)·주소가 있는 일정만 카드로 만든다. 한글 이름은 현지 기사·점원이
+  // 읽을 수 없으므로 지도 검색어는 한글이 없을 때만, 그것도 없으면 카드를 건너뛴다.
+  // 큰 글씨는 현지어 이름을 첫 줄에 두고, 그 아래에 문장을 쓴다.
   const PLACE_TEMPLATES = {
-    ja: { go: q => q + "までお願いします。", goRead: "…마데 오네가이시마스",
-          checkin: q => "チェックインをお願いします。\n" + q, checkinRead: "쳇쿠인오 오네가이시마스",
-          booked: q => "予約しています。\n" + q, bookedRead: "요야쿠 시테이마스" },
-    en: { go: q => "Please take me to\n" + q, goRead: "플리즈 테이크 미 투 …",
-          checkin: q => "I'd like to check in.\n" + q, checkinRead: "아이드 라이크 투 체크인",
-          booked: q => "I have a reservation.\n" + q, bookedRead: "아이 해브 어 레저베이션" },
-    th: { go: q => "ไปที่ " + q + " ครับ/ค่ะ", goRead: "빠이 티 … 크랍/카",
-          checkin: q => "ขอเช็คอินครับ/ค่ะ\n" + q, checkinRead: "커 첵인 크랍/카",
-          booked: q => "จองไว้แล้วครับ/ค่ะ\n" + q, bookedRead: "쩡 와이 래우 크랍/카" },
-    fr: { go: q => "Pouvez-vous m'emmener à\n" + q + " ?", goRead: "푸베 부 망므네 아 …",
-          checkin: q => "Je voudrais faire le check-in.\n" + q, checkinRead: "주 부드레 페르 르 체크인",
-          booked: q => "J'ai une réservation.\n" + q, bookedRead: "제 윈 레제르바시옹" },
+    ja: { go: { text: "ここまでお願いします。", read: "코코마데 오네가이시마스" },
+          checkin: { text: "チェックインをお願いします。", read: "쳇쿠인오 오네가이시마스" },
+          booked: { text: "予約しています。", read: "요야쿠 시테이마스" } },
+    en: { go: { text: "Please take me here.", read: "플리즈 테이크 미 히어" },
+          checkin: { text: "I'd like to check in.", read: "아이드 라이크 투 체크인" },
+          booked: { text: "I have a reservation.", read: "아이 해브 어 레저베이션" } },
+    th: { go: { text: "ไปที่นี่ครับ/ค่ะ", read: "빠이 티 니 크랍/카" },
+          checkin: { text: "ขอเช็คอินครับ/ค่ะ", read: "커 첵인 크랍/카" },
+          booked: { text: "จองไว้แล้วครับ/ค่ะ", read: "쩡 와이 래우 크랍/카" } },
+    fr: { go: { text: "Emmenez-moi ici, s'il vous plaît.", read: "앙므네 무아 이시, 실부플레" },
+          checkin: { text: "Je voudrais faire le check-in.", read: "주 부드레 페르 르 체크인" },
+          booked: { text: "J'ai une réservation.", read: "제 윈 레제르바시옹" } },
   };
   const STAY_HINTS = ["호텔", "숙소", "체크인", "료칸", "게스트하우스", "에어비앤비", "리조트", "hotel", "stay"];
   const MEAL_CATS = ["MEAL", "DRINK", "COFFEE", "JAZZ"];
+  const HANGUL = /[가-힣]/;
+  const ARROW = /\s*(?:→|->)\s*/;
+
+  function localPlaceName(item) {
+    const nameLocal = String(item.nameLocal || "").trim();
+    if (nameLocal) return nameLocal;
+    const address = String(item.address || "").trim();
+    if (address) return address;
+    const query = String(item.mapQuery || "").trim();
+    return query && !HANGUL.test(query) ? query : "";
+  }
+
+  // '호텔 → 공항'처럼 화살표가 있는 이동 일정은 도착지(화살표 뒤)만 쓴다.
+  function moveDestination(item) {
+    if (item.cat !== "MOVE") return "";
+    const parts = String(item.title || "").split(ARROW).map(part => part.trim()).filter(Boolean);
+    return parts.length > 1 ? parts[parts.length - 1] : "";
+  }
 
   function tripPlaceCards(items, code) {
-    const list = (items || []).filter(i => i && String(i.mapQuery || "").trim());
-    if (list.length < 3) return [];
+    const entries = [];
+    for (const item of (items || [])) {
+      if (!item) continue;
+      const destination = moveDestination(item);
+      let q = "";
+      if (destination) {
+        // 이동은 출발지 카드를 만들지 않는다. 도착지 현지어 이름·주소가 있을 때만.
+        q = String(item.nameLocal || "").trim() || String(item.address || "").trim();
+        if (!q) continue;
+      } else {
+        q = localPlaceName(item);
+        if (!q) continue;
+      }
+      const title = destination || String(item.title || "").trim() || q;
+      entries.push({ item, q, title });
+    }
+    if (entries.length < 3) return [];
     const t = PLACE_TEMPLATES[String(code || "").toLowerCase()] || PLACE_TEMPLATES.en;
     const out = [];
     const seen = new Set();
-    for (const item of list) {
+    for (const { item, q, title } of entries) {
       if (out.length >= 20) break;
-      const q = String(item.mapQuery).trim();
       if (seen.has(q)) continue;
       seen.add(q);
-      const title = String(item.title || q).trim();
-      const text = (title + " " + (item.memo || "") + " " + (item.status || "")).toLowerCase();
+      const text = (String(item.title || "") + " " + (item.memo || "") + " " + (item.status || "")).toLowerCase();
       if (STAY_HINTS.some(w => text.includes(w.toLowerCase()))) {
-        out.push(card(title + " · 체크인", t.checkin(q), t.checkinRead, title + "에 체크인할게요"));
+        out.push(card(title + " · 체크인", q + "\n" + t.checkin.text, t.checkin.read, title + "에 체크인할게요"));
       } else if (MEAL_CATS.includes(item.cat) && text.includes("예약")) {
-        out.push(card(title + " · 예약", t.booked(q), t.bookedRead, title + " 예약했어요"));
+        out.push(card(title + " · 예약", q + "\n" + t.booked.text, t.booked.read, title + " 예약했어요"));
       }
-      out.push(card(title, t.go(q), t.goRead, title + "까지 가 주세요"));
+      out.push(card(title, q + "\n" + t.go.text, t.go.read, title + "까지 가 주세요"));
     }
     return out.slice(0, 20);
   }

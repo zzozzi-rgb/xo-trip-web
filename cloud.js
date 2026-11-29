@@ -617,9 +617,9 @@ globalThis.XO_CLOUD = (() => {
   // ---- REST ---------------------------------------------------------------
   function mapRestError(status, data) {
     const msg = data && data.message ? String(data.message) : "";
-    if (msg === "invite_invalid") return { code: "invite_invalid", message: "초대 코드가 맞지 않거나 만료됐습니다" };
-    if (msg === "not_owner") return { code: "not_owner", message: "주인만 할 수 있습니다" };
-    if (msg === "not_member") return { code: "not_member", message: "이 함께 여행의 멤버가 아닙니다" };
+    if (msg === "invite_invalid") return { code: "invite_invalid", message: "초대 코드가 맞지 않거나 만료됐어요" };
+    if (msg === "not_owner") return { code: "not_owner", message: "여행을 만든 사람만 할 수 있어요" };
+    if (msg === "not_member") return { code: "not_member", message: "이 여행에 참여하고 있지 않아요" };
     if (msg === "not_signed_in") return { code: 401, message: "다시 로그인해 주세요" };
     if (status === 401) return { code: 401, message: "다시 로그인해 주세요" };
     if (status === 403) return { code: 403, message: "권한이 없습니다" };
@@ -809,13 +809,13 @@ globalThis.XO_CLOUD = (() => {
 
   async function join(input) {
     const code = logic.parseInvite(input);
-    if (!code) throw { code: "invite_invalid", message: "초대 코드가 맞지 않습니다" };
+    if (!code) throw { code: "invite_invalid", message: "초대 코드가 맞지 않아요" };
     const cloudId = await acceptInvite(code);
     const existing = localIdOf(cloudId);
     if (existing) return { localId: existing, raw: null, items: null, existing: true };
 
     const trip = await fetchTrip(cloudId);
-    if (!trip) throw { code: "invite_invalid", message: "초대 코드가 맞지 않거나 만료됐습니다" };
+    if (!trip) throw { code: "invite_invalid", message: "초대 코드가 맞지 않거나 만료됐어요" };
     const localId = "cloud-" + cloudId; // COLLAB.md 6장: 안드로이드와 같은 규칙
     const rows = await pullItems(cloudId, null);
     const st = emptySync();
@@ -878,7 +878,7 @@ globalThis.XO_CLOUD = (() => {
     const trip = await fetchTrip(cloudId);
     if (!trip) {
       unlink(localId);
-      throw { code: 404, message: "이 함께 여행에서 빠졌거나 여행이 지워졌습니다" };
+      throw { code: 404, message: "이 여행에서 나갔거나 여행이 삭제됐어요" };
     }
     let tripRaw = null;
     if (trip.updated_at !== st.docUpdatedAt) {

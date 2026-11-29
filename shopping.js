@@ -6,6 +6,23 @@
 let shopFilter = "";
 let shopFilterTripId = null;
 
+// 예산 — 여행 id 별로 따로 저장한다. {tripId: 원 단위 숫자}
+const BUDGET_KEY = "xo-trip-budget";
+let budgetEditTripId = null;
+function tripBudgets() {
+  try { const v = JSON.parse(localStorage.getItem(BUDGET_KEY)); return v && typeof v === "object" ? v : {}; } catch { return {}; }
+}
+function budgetOf(tripId) {
+  const v = tripBudgets()[tripId];
+  return (typeof v === "number" && v > 0) ? v : 0;
+}
+function setBudget(tripId, value) {
+  const all = tripBudgets();
+  if (value > 0) all[tripId] = Math.round(value);
+  else delete all[tripId];
+  try { localStorage.setItem(BUDGET_KEY, JSON.stringify(all)); } catch {}
+}
+
 // 환율 저장소: 원 per 1 unit(여행 통화), 달러 환율(면세 한도 환산).
 // Android 의 RateStore(trip_rate) · ShopStore(usd_krw) 와 별개로 웹 localStorage 에 둔다.
 const SHOP_RATE_KEY = "xo-trip-rates";
@@ -148,7 +165,7 @@ function fxStatus(trip) {
   if (cache.failedAt && cache.failedAt > (cache.fetchedAt || 0)) {
     return { manual: false, sub: "오프라인 · " + label + " 값" };
   }
-  return { manual: false, sub: label + " 기준 · ExchangeRate-API" };
+  return { manual: false, sub: label + " 기준 · 환율 제공처" };
 }
 
 function clearManualFx(tripId) {
@@ -192,12 +209,137 @@ function shoppingPage(trip) {
       <span>살 것</span>${wish.length ? `<span class="count-badge">${wish.length}</span>` : ""}
     </button>
     <button type="button" class="section-tab ${shopTab === "duty" ? "on" : ""}" role="tab" aria-selected="${shopTab === "duty"}" data-action="shop-tab" data-tab="duty">
-      <span>쓴 돈</span>${duty.length ? `<span class="count-badge">${duty.length}</span>` : ""}
+      <span>지출 내역</span>${duty.length ? `<span class="count-badge">${duty.length}</span>` : ""}
     </button></div>`);
+  if (shopTab === "duty") parts.push(budgetCard(trip, duty));
   parts.push(spendDashboard(trip, duty));
   parts.push(shopTab === "wish" ? wishSection(trip, wish) : dutySection(trip, duty));
-  if (shopTab === "wish") parts.push(`<button type="button" class="shop-fab" data-action="wish-new" aria-label="사고 싶은 것 추가">${icon("add")}</button>`);
+  if (shopTab === "wish") parts.push(`<button type="button" class="shop-fab" data-action="wish-new" aria-label="살 것 추가">${icon("add")}</button>`);
   refreshFx();
+  return parts.join("");
+}
+
+// ---- 예산 카드 -------------------------------------------------------------
+
+// 장부 날짜("M/D")를 여행 일차(1..N)로 바꾼다. 못 읽으면 0.
+function dutyDayIndex(trip, dateText) {
+  const m = /^(\d{1,2})\s*[\/.\-]\s*(\d{1,2})$/.exec(String(dateText || "").trim());
+  const start = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(trip.startDate || ""));
+  if (!m || !start) return 0;
+  const startMs = Date.UTC(+start[1], +start[2] - 1, +start[3]);
+  let target = Date.UTC(+start[1], +m[1] - 1, +m[2]);
+  if (target < startMs) target = Date.UTC(+start[1] + 1, +m[1] - 1, +m[2]);
+  return Math.round((target - startMs) / 86400000) + 1;
+}
+
+function budgetRow(label, value, muted) {
+  return `<div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:4px 0">
+    <span style="font-size:12.5px;line-height:17px;color:var(--on-surface-variant)">${escape(label)}</span>
+    <span class="num" style="font-size:13px;line-height:17px;font-weight:600;${muted ? "color:var(--on-surface-variant);font-weight:500" : ""}">${escape(value)}</span>
+  </div>`;
+}
+
+function budgetCard(trip, duty) {
+  const budget = budgetOf(trip.id);
+  const rate = xoRate(trip.id, trip.krwPerUnit > 0 ? trip.krwPerUnit : 0, tripCurrencyCode(trip));
+  const krwOf = d => d.currency === "KRW" ? d.yen : d.yen * rate;
+  const totalKrw = duty.reduce((s, d) => s + krwOf(d), 0);
+
+  const items = typeof itemsOf === "function" ? itemsOf(trip) : [];
+  const planned = items.filter(it => typeof it.cost === "number" && it.cost > 0);
+  const plannedLocal = planned.reduce((s, it) => s + it.cost, 0);
+  const plannedKrw = plannedLocal * rate;
+
+  // 일자별 — 여행 기간 안 날짜는 일차로, 그 밖/빈 날짜는 따로 모은다.
+  const dayTotals = {};
+  const otherTotals = {};
+  const dayCount = Array.isArray(trip.days) ? trip.days.length : 0;
+  duty.forEach(d => {
+    const won = krwOf(d);
+    const idx = dutyDayIndex(trip, d.date);
+    if (dayCount > 0 && idx >= 1 && idx <= dayCount) {
+      dayTotals[idx] = (dayTotals[idx] || 0) + won;
+    } else {
+      const date = String(d.date || "").trim();
+      const label = date ? "여행 밖 " + date : "날짜 없음";
+      otherTotals[label] = (otherTotals[label] || 0) + won;
+    }
+  });
+  const datedDays = Object.keys(dayTotals).map(Number).sort((a, b) => a - b);
+  const shownDays = dayCount > 0 && dayCount <= 21 && datedDays.length
+    ? Array.from({ length: dayCount }, (_, i) => i + 1)
+    : datedDays;
+
+  // 항목별 — 장부 품목 이름을 기존 쇼핑 카테고리로 묶는다.
+  const catTotals = {};
+  duty.forEach(d => {
+    const cat = shopCategoryOf(d.name, "");
+    if (!catTotals[cat.key]) catTotals[cat.key] = { label: cat.label, glyph: cat.glyph, won: 0 };
+    catTotals[cat.key].won += krwOf(d);
+  });
+  const cats = Object.values(catTotals).sort((a, b) => b.won - a.won);
+
+  const editing = budgetEditTripId === trip.id;
+  const pct = budget > 0 ? totalKrw / budget : 0;
+  const over = budget > 0 && totalKrw > budget;
+  const remain = budget - totalKrw;
+
+  const parts = [];
+  parts.push(`<section class="spend-card" style="padding:16px 18px;margin-bottom:0">
+    <div class="spend-top">
+      <span class="kicker accent">예산</span>
+      ${editing ? "" : `<button type="button" data-action="budget-edit" style="background:none;border:0;padding:4px 0;color:var(--secondary);font-size:11.5px;line-height:16px;font-weight:600;cursor:pointer">${budget > 0 ? "예산 수정" : "예산 정하기"}</button>`}
+    </div>`);
+
+  if (editing) {
+    parts.push(`<form data-form="budget" style="display:flex;gap:8px;margin-top:10px;align-items:center">
+      <input name="budget" type="number" min="0" max="1000000000" inputmode="numeric" placeholder="예: 800000" value="${budget > 0 ? budget : ""}" style="flex:1;min-width:0;padding:9px 10px;border-radius:10px;border:1px solid var(--outline);background:var(--surface);color:var(--on-surface);font:inherit">
+      <button class="small-action filled">저장</button>
+      <button type="button" class="small-action" data-action="budget-cancel">취소</button>
+    </form>
+    <p class="spend-limit-note">원 단위로 적어 주세요. 비워 두고 저장하면 예산이 지워져요.</p>`);
+  } else {
+    parts.push(`<p class="num-caption" style="margin-top:9px">총 지출 / 예산</p>
+      <p class="spend-total" style="font-size:21px;line-height:27px;margin-top:2px">${wonLabel(totalKrw)}<span style="font-size:13px;line-height:18px;font-weight:500;color:var(--on-surface-variant)"> / ${budget > 0 ? wonLabel(budget) : "예산 없음"}</span></p>`);
+    if (budget > 0) {
+      parts.push(`<div class="spend-track" style="margin-top:9px"><span class="spend-fill ${over ? "over" : ""}" style="width:${(Math.min(1, pct) * 100).toFixed(1)}%"></span></div>
+        <div class="spend-limit-row" style="margin-top:6px">
+          <span class="spend-limit-note ${over ? "over" : ""}">${over ? "예산보다 " + wonLabel(-remain) + " 더 썼어요" : "남은 예산 " + wonLabel(remain)}</span>
+          <span class="num-caption ${over ? "over" : ""}">${Math.round(pct * 100)}%</span>
+        </div>`);
+    } else {
+      parts.push(`<p class="spend-sub">예산을 정하면 남은 돈과 진행률이 보여요.</p>`);
+    }
+  }
+
+  parts.push(`<div class="hairline" style="margin:12px 0 6px;opacity:.6"></div>`);
+  parts.push(budgetRow("실제 지출", wonLabel(totalKrw)));
+  parts.push(budgetRow("일정 비용 (예정)", plannedLocal > 0 ? wonLabel(plannedKrw) : "없음", plannedLocal <= 0));
+  if (plannedLocal > 0) {
+    parts.push(`<p class="spend-limit-note">${escape(model.moneySign(plannedLocal, trip))} · ${planned.length}건 · 아직 쓰지 않은 예정 금액이라 위 지출에 더하지 않아요.</p>`);
+  }
+
+  if (duty.length) {
+    parts.push(`<p class="kicker" style="margin:14px 0 2px">일자별 지출</p>`);
+    if (shownDays.length) {
+      shownDays.forEach(idx => {
+        const won = dayTotals[idx] || 0;
+        const date = dayCount >= idx && trip.days[idx - 1] ? String(trip.days[idx - 1].date || "") : "";
+        const md = /^\d{4}-(\d{2})-(\d{2})$/.exec(date);
+        const dayLabel = `${idx}일차` + (md ? ` (${Number(md[1])}/${Number(md[2])})` : "");
+        parts.push(budgetRow(dayLabel, wonLabel(won), won <= 0));
+      });
+    }
+    Object.keys(otherTotals).sort().forEach(label => {
+      parts.push(budgetRow(label, wonLabel(otherTotals[label])));
+    });
+
+    parts.push(`<p class="kicker" style="margin:14px 0 2px">항목별 지출</p>`);
+    cats.forEach(cat => parts.push(budgetRow(cat.glyph + " " + cat.label, wonLabel(cat.won))));
+  } else {
+    parts.push(`<p class="spend-limit-note" style="margin-top:12px">지출 내역을 추가하면 일자별·항목별로 볼 수 있어요.</p>`);
+  }
+  parts.push(`</section>`);
   return parts.join("");
 }
 
@@ -205,14 +347,15 @@ function shoppingPage(trip) {
 
 function spendDashboard(trip, duty) {
   const local = duty.filter(d => d.currency !== "KRW");
-  const krwCount = duty.length - local.length;
+  const krwRows = duty.filter(d => d.currency === "KRW");
+  const krwDirect = krwRows.reduce((s, d) => s + d.yen, 0);
   const totalLocal = local.reduce((s, d) => s + d.yen, 0);
   const refundLocal = local.reduce((s, d) => s + model.refundOf(d.yen, d.currency), 0);
   const refundedCount = local.filter(d => d.refunded && model.isTaxFree(d.yen, d.currency)).length;
   const taxFreeCount = local.filter(d => model.isTaxFree(d.yen, d.currency)).length;
   const rule = model.taxFreeRule(trip.currency || "JPY");
   const yenKrw = xoRate(trip.id, trip.krwPerUnit > 0 ? trip.krwPerUnit : 0, tripCurrencyCode(trip));
-  const totalKrw = totalLocal * yenKrw;
+  const totalKrw = totalLocal * yenKrw + krwDirect;
   const usdKrw = xoUsdKrw(trip.id);
   const fx = fxStatus(trip);
   const usedUsd = usdKrw > 0 ? totalKrw / usdKrw : 0;
@@ -220,18 +363,18 @@ function spendDashboard(trip, duty) {
   const progress = Math.max(0, Math.min(1, usedUsd / 800));
   const remainingUsd = Math.max(0, 800 - usedUsd);
   const unit = trip.currencyUnit || trip.currency || "엔";
-  const sub = [totalKrw > 0 ? "≈ " + wonLabel(totalKrw) : "", "실지출 " + moneySign(Math.max(0, totalLocal - refundLocal), trip)].filter(Boolean).join("  ·  ");
+  const sub = totalKrw > 0 ? "원화로 약 " + wonLabel(totalKrw) : "";
   const limitNote = overLimit
     ? "면세 한도 초과 $" + Math.round(usedUsd - 800) + (usdKrw > 0 ? " (약 " + wonLabel((usedUsd - 800) * usdKrw) + ")" : "")
     : "남은 면세 한도 $" + Math.round(remainingUsd) + (usdKrw > 0 ? " (약 " + wonLabel(remainingUsd * usdKrw) + ")" : "");
-  const countNote = "면세 " + taxFreeCount + "건 · 환급 " + refundedCount + "건" + (krwCount > 0 ? " · 원화 " + krwCount + "건 제외" : "");
+  const countNote = "면세 " + taxFreeCount + "건 · 환급 " + refundedCount + "건" + (krwRows.length > 0 ? " · 원화 " + krwRows.length + "건 포함" : "");
   const localRateText = (Number(yenKrw) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return `<section class="spend-card">
     <div class="spend-top">
       <span class="kicker accent">총 지출</span>
       <span class="num-caption">${todayLabel()} 기준</span>
     </div>
-    <p class="spend-total">${escape(moneySign(totalLocal, trip))}</p>
+    <p class="spend-total">${escape(model.moneySign(totalLocal, trip))}</p>
     <p class="spend-sub">${escape(sub)}</p>
     <div class="spend-limit-row">
       <span class="spend-limit-label">한국 입국 때 면세 한도</span>
@@ -248,11 +391,16 @@ function spendDashboard(trip, duty) {
       <span class="spend-rate-edit">수정</span>
     </button>
     <p class="spend-rate-note">카드 결제 환율과 조금 다를 수 있어요.
-      ${fx.manual ? `<button type="button" class="link-button" data-action="shop-rate-auto">자동으로 되돌리기</button> · ` : ""}<a href="https://www.exchangerate-api.com" target="_blank" rel="noopener">Rates By Exchange Rate API</a></p>
+      ${fx.manual ? `<button type="button" class="link-button" data-action="shop-rate-auto">자동으로 되돌리기</button> · ` : ""}<a href="https://www.exchangerate-api.com" target="_blank" rel="noopener">환율 제공처</a></p>
     <div class="spend-refund-row">
-      <span class="spend-refund-label">환급 예상 (${rule.percent}%)</span>
-      <span class="num-strong">${escape(moneySign(refundLocal, trip))}</span>
+      <span class="spend-refund-label">예상 환급(받기 전) · ${rule.percent}%</span>
+      <span class="num-strong">${escape(model.moneySign(refundLocal, trip))}</span>
       <span class="spend-refund-count">${escape(countNote)}</span>
+    </div>
+    <p class="spend-limit-note">아직 받기 전이라 총 지출에서 빼지 않았어요.</p>
+    <div class="spend-refund-row">
+      <span class="spend-refund-label">환급 받으면 실지출</span>
+      <span class="num-strong">${escape(wonLabel(Math.max(0, totalKrw - refundLocal * yenKrw)))}</span>
     </div>
   </section>`;
 }
@@ -279,7 +427,7 @@ function wishSection(trip, wish) {
     const pills = [["", "전체"]].concat(stores.map(s => [s, s]));
     parts.push(`<div class="store-strip">${pills.map(([val, label]) => `<button type="button" class="filter-pill ${activeFilter === val ? "on" : ""}" data-action="shop-filter" data-store="${escape(val)}" aria-pressed="${activeFilter === val}">${escape(label)}</button>`).join("")}</div>`);
   }
-  if (!wish.length) parts.push(`<p class="shop-empty">위시리스트 없음 · 오른쪽 아래 + 로 추가</p>`);
+  if (!wish.length) parts.push(`<p class="shop-empty">살 것이 없어요. 오른쪽 아래 + 버튼으로 추가하세요.</p>`);
   groups.forEach(g => {
     parts.push(`<div class="shop-group">${storeGroupHeader(trip, g.store, g.items)}<div class="shop-list">${g.items.map(w => wishRow(trip, w)).join("")}</div></div>`);
   });
@@ -293,7 +441,7 @@ function storeGroupHeader(trip, store, items) {
     <span class="store-dot" aria-hidden="true"></span>
     <span class="store-name">${escape(store)}</span>
     <span class="store-count">${items.length}개 중 ${left > 0 ? left + "개 남음" : "모두 구매"}</span>
-    <span class="store-total num-strong">${escape(moneySign(expected, trip))}</span>
+    <span class="store-total num-strong">${escape(model.moneySign(expected, trip))}</span>
   </div>`;
 }
 
@@ -303,9 +451,9 @@ function wishRow(trip, w) {
   const code = tripCurrencyCode(trip);
   const rate = xoRate(trip.id, trip.krwPerUnit > 0 ? trip.krwPerUnit : 0, code);
   const krwText = amount > 0 && code !== "KRW" && rate > 0 ? "약 " + wonLabel(amount * rate) : "";
-  const note = [w.purchased ? "장부" : "예상", krwText].filter(Boolean).join(" · ");
+  const note = [w.purchased ? "지출 기록" : "예상", krwText].filter(Boolean).join(" · ");
   return `<div class="shop-wish ${w.purchased ? "done" : ""}">
-    <button type="button" class="soft-check" data-action="wish-buy" data-id="${escape(w.id)}" aria-pressed="${w.purchased}" aria-label="${w.purchased ? "이미 장부에 기록됨" : "구매 완료"}">${icon("check")}</button>
+    <button type="button" class="soft-check" data-action="wish-buy" data-id="${escape(w.id)}" aria-pressed="${w.purchased}" aria-label="${w.purchased ? "지출 내역에 기록한 품목" : "구매 완료"}">${icon("check")}</button>
     <span class="shop-cat" aria-hidden="true">${cat.glyph}</span>
     <button type="button" class="shop-wish-main" data-action="wish-edit" data-id="${escape(w.id)}">
       <span class="shop-wish-name">${escape(w.name || "이름 없음")}</span>
@@ -320,7 +468,7 @@ function wishRow(trip, w) {
 function dutySection(trip, duty) {
   const parts = [];
   parts.push(`<div class="ledger-actions"><span class="spacer"></span><button type="button" class="small-action filled" data-action="duty-new">${icon("add")}<span>직접 입력</span></button></div>`);
-  if (!duty.length) parts.push(`<p class="shop-empty">지출 없음</p>`);
+  if (!duty.length) parts.push(`<p class="shop-empty">지출 내역이 없어요.</p>`);
   else parts.push(`<div class="shop-list">${duty.map(d => dutyRow(trip, d)).join("")}</div>`);
   return parts.join("");
 }
@@ -356,12 +504,12 @@ function openWishEditor(w) {
   const trip = activeTrip();
   const value = w || { id: "", name: "", yen: 0, shop: "" };
   const unit = trip.currencyUnit || trip.currency || "";
-  showDialog(w ? "위시리스트 수정" : "위시리스트 추가", `<form class="editor" data-form="wish" data-id="${escape(w?.id || "")}">
+  showDialog(w ? "살 것 수정" : "살 것 추가", `<form class="editor" data-form="wish" data-id="${escape(w?.id || "")}">
     <label>품목<input name="name" maxlength="80" value="${escape(value.name)}" required></label>
     <label>예상 금액 (${escape(unit)})<input name="yen" type="number" min="0" max="10000000" value="${value.yen || ""}"></label>
     <label>매장 · 장소<input name="shop" maxlength="80" value="${escape(value.shop)}"></label>
     <div class="chips" style="margin:0">${STORE_SUGGESTIONS.map(s => `<button type="button" class="chip" data-action="wish-store" data-store="${escape(s)}">${escape(s)}</button>`).join("")}</div>
-    <p class="meta">같은 매장 품목끼리 묶여 보입니다. 비워두면 '미지정'이 됩니다.</p>
+    <p class="meta">같은 매장의 품목을 한데 모아 보여 줘요. 매장을 비워 두면 '미지정'으로 표시해요.</p>
     <button class="button">${w ? "저장" : "추가"}</button>
     ${w ? `<button type="button" class="remove" data-action="wish-delete" data-id="${escape(w.id)}">이 품목 삭제</button>` : ""}</form>`);
 }
@@ -385,16 +533,16 @@ function openPurchase(w) {
   showDialog("구매 완료", `<form class="editor" data-form="purchase" data-id="${escape(w.id)}">
     <p class="pt-title">${escape(w.name)}</p>
     <p class="meta">예상 ${escape(moneySign(w.yen, trip))}${w.shop ? ` · ${escape(w.shop)}` : ""}</p>
-    <label>실제 구매 금액 (${escape(unit)})<input name="paid" type="number" min="1" max="10000000" value="${w.yen || ""}" required oninput="xoPurchasePreview(this)"></label>
+    <label>실제 구매 금액 (${escape(unit)})<input name="paid" type="number" min="1" max="10000000" value="${w.yen || ""}" required data-input-action="purchase-preview"></label>
     <p class="meta" id="purchase-preview">${escape(purchasePreviewText(w.yen))}</p>
-    <button class="button">장부에 기록</button></form>`);
+    <button class="button">지출 내역에 기록</button></form>`);
 }
 
 function openDutyEditor(d) {
   const trip = activeTrip();
   const currency = /^[A-Z]{3}$/.test(trip.currency || "") ? trip.currency : "JPY";
   const value = d || { id: "", name: "", yen: 0, currency, payment: "card", date: "", cabin: true, refunded: false };
-  showDialog(d ? "장부 수정" : "장부에 추가", `<form class="editor" data-form="duty" data-id="${escape(d?.id || "")}">
+  showDialog(d ? "지출 내역 수정" : "지출 내역 추가", `<form class="editor" data-form="duty" data-id="${escape(d?.id || "")}">
     <label>품목<input name="name" maxlength="80" value="${escape(value.name)}" required></label>
     <div class="editor-columns">
       <label>금액<input name="yen" type="number" min="1" max="10000000" value="${value.yen || ""}" required></label>
@@ -413,7 +561,7 @@ function openUsdRateDialog() {
   const current = Math.round(xoUsdKrw(trip.id));
   showDialog("달러 환율", `<form class="editor" data-form="usd-rate">
     <label>1$ = ? 원<input name="usd" type="number" min="1" max="1000000" inputmode="numeric" value="${current}" required></label>
-    <p class="meta">면세 한도 $800을 원화로 환산해 누적 게이지에 반영합니다.</p>
+    <p class="meta">면세 한도 800달러를 원화로 바꿔 사용한 금액과 함께 보여 줘요.</p>
     <button class="button">저장</button></form>`);
 }
 
@@ -454,11 +602,28 @@ document.addEventListener("click", event => {
   } else if (action === "shop-rate-auto") {
     const trip = activeTrip();
     if (trip) { clearManualFx(trip.id); refreshFx(true); render(); }
+  } else if (action === "budget-edit") {
+    const trip = activeTrip();
+    if (trip) { budgetEditTripId = trip.id; render(); }
+  } else if (action === "budget-cancel") {
+    budgetEditTripId = null;
+    render();
   }
 });
 
 document.addEventListener("submit", event => {
-  if (event.target.dataset.form !== "usd-rate") return;
+  const kind = event.target.dataset.form;
+  if (kind === "budget") {
+    event.preventDefault();
+    const trip = activeTrip();
+    if (!trip) return;
+    const value = Number(new FormData(event.target).get("budget"));
+    setBudget(trip.id, value > 0 ? value : 0);
+    budgetEditTripId = null;
+    render();
+    return;
+  }
+  if (kind !== "usd-rate") return;
   event.preventDefault();
   const trip = activeTrip();
   const value = Number(new FormData(event.target).get("usd"));
