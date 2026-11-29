@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="안드로이드와 아이폰에 XO Trip을 설치하고 여행 기록을 백업하는 방법을 확인하세요.">
+  <title>XO Trip 설치 안내</title>
+  <link rel="icon" type="image/png" href="icon.png">
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .install-page {
+      --install-muted: var(--on-surface-variant);
+      --install-hero: #231a15;
+      --install-hero-text: #fffcf6;
+      --install-hero-muted: #d9c9bb;
+      --install-route: #e39a88;
+      font-size: 1rem;
+      line-height: 1.65;
+      word-break: keep-all;
+      overflow-wrap: anywhere;
+    }
+
+    .install-wrap {
+      width: min(100% - 2rem, 70rem);
+      margin-inline: auto;
+      padding-block: 1rem 2rem;
+    }
+
+    .install-hero {
+      display: grid;
+      gap: 1.5rem;
+      align-items: center;
+      padding: clamp(1.25rem, 5vw, 3.5rem);
+      border-radius: var(--radius-lg);
+      background: var(--install-hero);
+      color: var(--install-hero-text);
+    }
+
+    .install-brand {
+      display: flex;
+      align-items: center;
+      gap: .65rem;
+      margin-bottom: 1rem;
+      font-weight: 700;
+    }
+
+    .install-brand img { border-radius: 10px; }
+
+    .install-hero h1, .install-heading {
+      font-family: var(--font-serif);
+      line-height: 1.2;
+      letter-spacing: -.04em;
+    }
+
+    .install-hero h1 { font-size: clamp(2.15rem, 6vw, 4rem); }
+    .install-intro { max-width: 34ch; margin-top: .85rem; color: var(--install-hero-muted); }
+
+    .install-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .65rem;
+      margin-top: 1.4rem;
+    }
+
+    .install-action {
+      display: inline-flex;
+      min-height: 3rem;
+      align-items: center;
+      justify-content: center;
+      padding: .6rem 1rem;
+      border: 1px solid var(--install-hero-muted);
+      border-radius: var(--radius-sm);
+      font-size: .95rem;
+      font-weight: 700;
+      text-align: center;
+    }
+
+    .install-action-primary {
+      background: var(--install-hero-text);
+      border-color: var(--install-hero-text);
+      color: var(--install-hero);
+    }
+
+    .install-action:hover { box-shadow: 0 0 0 1px currentColor inset; }
+    .install-download {
+      display: flex;
+      width: 100%;
+      margin: 0 0 1.2rem;
+      background: var(--install-hero);
+      border-color: var(--install-hero);
+      color: var(--install-hero-text);
+      font-size: 1.05rem;
+    }
+    .install-hero :focus-visible { outline-color: var(--install-route); }
+    .install-web-note { margin-top: .9rem; color: var(--install-hero-muted); font-size: .875rem; }
+    .install-link { text-decoration: underline; text-underline-offset: .2em; }
+    .install-art { width: min(100%, 23rem); height: auto; justify-self: center; }
+
+    .install-section { margin-top: clamp(2.75rem, 7vw, 5.25rem); scroll-margin-top: 1rem; }
+    .install-heading { font-size: clamp(1.65rem, 4vw, 2.35rem); }
+    .install-subtitle { margin-top: .35rem; color: var(--install-muted); }
+
+    .install-features {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: .65rem;
+      margin-top: 1.15rem;
+    }
+
+    .install-feature, .install-instructions {
+      background: var(--surface);
+      border: 1px solid var(--outline-variant);
+      border-radius: var(--radius-md);
+    }
+
+    .install-feature { padding: clamp(.8rem, 2vw, 1.25rem); }
+    .install-feature svg { width: 1.5rem; height: 1.5rem; margin-bottom: .75rem; color: var(--error); }
+    .install-feature h3 { font-size: 1rem; line-height: 1.35; }
+    .install-feature p { margin-top: .4rem; color: var(--install-muted); font-size: .9rem; }
+    .install-feature-note { margin-top: .9rem; color: var(--install-muted); }
+
+    .install-guide { display: grid; gap: 1.15rem; }
+    .install-instructions { min-width: 0; padding: clamp(1rem, 3vw, 1.75rem); }
+
+    .install-steps {
+      display: grid;
+      gap: 1.05rem;
+      padding-inline-start: 1.55rem;
+      list-style: decimal;
+    }
+
+    .install-steps > li { padding-inline-start: .25rem; }
+    .install-steps > li::marker { color: var(--error); font-weight: 800; }
+    .install-steps h3 { font-size: 1rem; }
+    .install-steps p { margin-top: .25rem; }
+
+    .install-page kbd {
+      display: inline;
+      padding: .05em .2em;
+      border-radius: 4px;
+      background: var(--surface-container-high);
+      color: var(--on-surface);
+      font: inherit;
+      font-size: .94em;
+      font-weight: 700;
+      box-decoration-break: clone;
+      -webkit-box-decoration-break: clone;
+    }
+
+    .install-details {
+      margin-top: .7rem;
+      padding: .2rem .7rem;
+      border: 1px solid var(--outline-variant);
+      border-radius: var(--radius-xs);
+      background: var(--surface-container-low);
+    }
+
+    .install-details summary { padding-block: .45rem; cursor: pointer; font-weight: 700; }
+    .install-details p { margin-block: .05rem .65rem; font-size: .9rem; }
+    .install-notes { display: grid; gap: .75rem; margin-top: 1.15rem; }
+
+    .install-note {
+      padding: .85rem .9rem;
+      border-radius: var(--radius-sm);
+      background: var(--surface-container-high);
+      font-size: .9375rem;
+    }
+
+    .install-note h3 { margin-bottom: .2rem; font-size: inherit; }
+    .install-backup-note { margin-top: 1.15rem; }
+    .install-share { display: inline-block; width: 1.25em; height: 1.25em; vertical-align: -.25em; }
+
+    .install-footer {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: .5rem 1rem;
+      margin-top: 3rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--outline-variant);
+      color: var(--install-muted);
+      font-size: .875rem;
+    }
+
+    @media (max-width: 30rem) {
+      .install-action { flex: 1 1 100%; }
+      .install-art { max-width: 17rem; }
+    }
+
+    @media (min-width: 45rem) {
+      .install-wrap { padding-top: 2rem; }
+      .install-hero { grid-template-columns: 1.15fr 1fr; }
+      .install-features { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .85rem; }
+      .install-guide { grid-template-columns: minmax(0, 1fr) minmax(0, 2.25fr); gap: 1.75rem; }
+    }
+
+    @media (prefers-color-scheme: dark) {
+      .install-page { --install-hero: #2c211b; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html:has(.install-page) { scroll-behavior: auto; }
+    }
+  </style>
+</head>
+<body class="install-page">
+  <a class="skip" href="#install-content">본문으로</a>
+  <main class="install-wrap" id="install-content" tabindex="-1">
+    <header class="install-hero">
+      <div>
+        <p class="install-brand"><img src="icon.png" width="36" height="36" alt=""> XO Trip</p>
+        <h1>XO Trip 설치 안내</h1>
+        <p class="install-intro">여행 계획부터 현지에서 꺼내 보는 일정과 예약까지, 휴대폰 하나로 챙겨 보세요.</p>
+        <div class="install-actions">
+          <a class="install-action install-action-primary" href="#android">갤럭시: 앱 설치</a>
+          <a class="install-action" href="#iphone">아이폰: 홈 화면에 추가</a>
+        </div>
+        <p class="install-web-note">아이폰과 PC는 앱 대신 웹앱을 씁니다. 기능은 같아요. <a class="install-link" href="./">웹으로 열기</a></p>
+      </div>
+      <svg class="install-art" viewBox="0 0 360 270" width="360" height="270" aria-hidden="true" focusable="false">
+        <g fill="none" stroke="#9b7e6e" stroke-width="1" opacity=".45">
+          <path d="M4 91h352M4 149h352M4 207h352M52 18v234M116 18v234M244 18v234M308 18v234" stroke-dasharray="2 6"/>
+          <path d="M19 54h18m-9-9v18m290 158h18m-9-9v18M282 61h16m-8-8v16M59 229h14m-7-7v14"/>
+        </g>
+        <path d="M21 191c55 0 42-84 110-84m102 66c48 0 40-70 105-70" fill="none" stroke="var(--install-route)" stroke-width="2" stroke-dasharray="4 7" stroke-linecap="round"/>
+        <circle cx="21" cy="191" r="5" fill="var(--install-route)"/>
+        <path d="m328 88 22 9-20 13 4-10z" fill="var(--install-route)"/>
+        <rect x="114" y="12" width="132" height="246" rx="25" fill="#241a15" stroke="#e2c6ab" stroke-width="2"/>
+        <rect x="123" y="21" width="114" height="228" rx="18" fill="#f6f1e7"/>
+        <rect x="164" y="30" width="32" height="5" rx="2.5" fill="#332b21"/>
+        <image href="icon.png" x="160" y="48" width="40" height="40"/>
+        <rect x="134" y="101" width="92" height="102" rx="11" fill="#efe7d6"/>
+        <g fill="none" stroke="#d2c2a8" stroke-width="1.25">
+          <path d="m134 124 92 63m-92-41 83 57m-83-34 48 34m-29-102 73 52m-32-52 32 24"/>
+          <path d="m154 101-20 35m44-35-44 75m66-75-58 101m80-100-60 101m64-73-43 73m43-39-23 39"/>
+        </g>
+        <path d="M149 180c17 5 37-4 31-20-6-16-5-27 22-30" fill="none" stroke="#bf3b2b" stroke-width="2.5" stroke-linecap="round"/>
+        <circle cx="149" cy="180" r="4" fill="#bf3b2b"/>
+        <path d="M202 135s-8-8-8-13a8 8 0 1 1 16 0c0 5-8 13-8 13z" fill="#bf3b2b"/>
+        <circle cx="202" cy="122" r="2.8" fill="#f6f1e7"/>
+        <path d="M145 218h31m-31 10h56" stroke="#8a7863" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+    </header>
+
+    <section class="install-section" aria-labelledby="install-features-title">
+      <h2 class="install-heading" id="install-features-title">이런 걸 할 수 있어요</h2>
+      <ul class="install-features" role="list">
+        <li class="install-feature">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m10 3 2.3 6.7L19 12l-6.7 2.3L10 21l-2.3-6.7L1 12l6.7-2.3zM19 2l1 3 3 1-3 1-1 3-1-3-3-1 3-1z"/></svg>
+          <h3>AI로 여행 만들기</h3>
+          <p>여행지와 취향을 ChatGPT 같은 AI에 알려 주고, 받은 일정을 붙여넣거나 다시 고쳐요.</p>
+        </li>
+        <li class="install-feature">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-14 5h3m4 0h3m-10 3h3"/></svg>
+          <h3>일정 관리</h3>
+          <p>날짜별 일정, 이동 시간, 체크리스트와 예약 정보를 한곳에서 봐요.</p>
+        </li>
+        <li class="install-feature">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="7" r="3"/><path d="M2 20v-2a6 6 0 0 1 12 0v2zM16 4a3 3 0 0 1 0 6m0 3a6 6 0 0 1 6 6v1h-5"/></svg>
+          <h3>같이 가는 사람</h3>
+          <p>친구와 일정을 함께 고치거나(로그인), 함께하는 일정만 골라 링크로 보여 줘요(로그인 없이).</p>
+        </li>
+        <li class="install-feature">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4zM15 7v2m0 2v2m0 2v2"/></svg>
+          <h3>티켓·예약 보관</h3>
+          <p>보딩패스와 예약번호, 바우처를 챙겨 두고 필요할 때 바로 열어요.</p>
+        </li>
+        <li class="install-feature">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h13a3 3 0 0 1 3 3v8H9l-5 4zM8 8h8m-8 3h5"/></svg>
+          <h3>현지 회화</h3>
+          <p>식당이나 길을 물을 때 쓸 표현을 찾아 보여 주거나 소리로 들려줘요.</p>
+        </li>
+        <li class="install-feature">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14v12H5zM4 4h16v4H4zm5 9h6m-3-2v5"/></svg>
+          <h3>쇼핑과 환율</h3>
+          <p>살 것 목록과 쓴 돈을 원화로 봐요. 환율은 자동으로 받아요.</p>
+        </li>
+      </ul>
+      <p class="install-feature-note">일정은 내 폰에 저장되고 인터넷이 끊겨도 열려요. 로그인은 친구와 함께 고칠 때만 필요해요. 처음엔 샘플 여행부터 열어 둘러보세요.</p>
+    </section>
+
+    <section class="install-section install-guide" id="android" aria-labelledby="install-android-title">
+      <header>
+        <h2 class="install-heading" id="install-android-title">갤럭시에 앱 설치</h2>
+        <p class="install-subtitle">삼성 갤럭시 기준 · 처음 한 번만 설정이 필요해요</p>
+      </header>
+      <div class="install-instructions">
+        <a class="install-action install-download" href="XOTrip.apk" download>XOTrip.apk 받기 (32MB)</a>
+        <ol class="install-steps">
+          <li>
+            <h3>앱 받기</h3>
+            <p>위 <kbd>XOTrip.apk 받기</kbd>를 누르세요. 크롬이 “이 파일은 유해할 수 있습니다”라고 물으면 <kbd>무시하고 다운로드</kbd>(또는 <kbd>다운로드</kbd>)를 누르세요. 우리가 만든 테스트용 앱이라 나오는 안내예요.</p>
+          </li>
+          <li>
+            <h3>받은 파일 열기</h3>
+            <p>다운로드가 끝나면 화면 아래의 <kbd>열기</kbd>를 누르세요. 놓쳤다면 화면 위에서 아래로 쓸어내려 다운로드 알림을 누르거나, <kbd>내 파일</kbd> 앱 → <kbd>다운로드</kbd>에서 <strong>XOTrip.apk</strong>를 누르세요.</p>
+          </li>
+          <li>
+            <h3>설치 허용 켜기 (처음 한 번)</h3>
+            <p>“보안을 위해 이 출처의 알 수 없는 앱은 설치할 수 없습니다”가 나오면 <kbd>설정</kbd>을 누르고 <kbd>이 출처 허용</kbd>을 켠 뒤, 뒤로 가기를 누르세요.</p>
+            <details class="install-details">
+              <summary>설정 화면이 안 뜨면 직접 켜기</summary>
+              <p><kbd>설정</kbd> → <kbd>애플리케이션</kbd> → 오른쪽 위 <kbd>⋮</kbd> → <kbd>특별한 접근</kbd> → <kbd>출처를 알 수 없는 앱 설치</kbd> → 파일을 연 앱(<kbd>Chrome</kbd> 또는 <kbd>내 파일</kbd>) → <kbd>허용</kbd> 켜기</p>
+              <p>또는 <kbd>설정</kbd> → <kbd>보안 및 개인정보 보호</kbd> → <kbd>기타 보안 설정</kbd> → <kbd>출처를 알 수 없는 앱 설치</kbd>에서도 같은 화면이 나와요. 설정 맨 위 검색창에 “알 수 없는 앱”을 쳐도 돼요.</p>
+            </details>
+            <details class="install-details">
+              <summary>“자동 차단” 때문에 설치할 수 없다고 나오면</summary>
+              <p>최근 갤럭시에는 바깥 앱 설치를 막는 <strong>자동 차단</strong>이 있어요. <kbd>설정</kbd> → <kbd>보안 및 개인정보 보호</kbd> → <kbd>자동 차단</kbd>을 잠시 끄고 설치한 뒤, 끝나면 다시 켜세요.</p>
+            </details>
+          </li>
+          <li>
+            <h3>설치하기</h3>
+            <p><kbd>설치</kbd>를 누르세요. Play 프로텍트가 “인식할 수 없는 앱” 또는 “안전하지 않은 앱이 차단됨”이라고 하면 <kbd>세부정보 더보기</kbd> → <kbd>무시하고 설치</kbd>를 누르세요. “앱을 검사하도록 보낼까요?”는 어느 쪽을 눌러도 괜찮아요.</p>
+          </li>
+          <li>
+            <h3>열기</h3>
+            <p><kbd>열기</kbd>를 누르면 끝. 앱스 화면에 XO Trip 아이콘이 생겨요.</p>
+          </li>
+          <li>
+            <h3>다시 잠그기 (선택)</h3>
+            <p>설치가 끝나면 3번에서 켠 <kbd>이 출처 허용</kbd>을 다시 꺼도 앱은 그대로 써요.</p>
+          </li>
+        </ol>
+        <div class="install-notes">
+          <aside class="install-note">
+            <h3>업데이트할 때</h3>
+            <p>이 페이지에서 새 파일을 받아 같은 방법으로 설치하세요. 일정은 그대로 남아요.</p>
+          </aside>
+          <aside class="install-note">
+            <h3>설치가 안 될 때</h3>
+            <p>“앱이 설치되지 않았습니다”가 나오면 저장 공간을 확인하고 파일을 다시 받아 보세요. 안드로이드 8.0 이상, 64비트 폰에서 설치돼요(2017년 이후 갤럭시는 대부분 돼요). 그래도 안 되면 화면을 캡처해 보내 주시고, 그동안은 <a class="install-link" href="./">웹앱</a>으로 쓰세요.</p>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section class="install-section install-guide" id="together" aria-labelledby="install-together-title">
+      <header>
+        <h2 class="install-heading" id="install-together-title">친구와 같이 쓰기</h2>
+      </header>
+      <div class="install-instructions">
+        <ol class="install-steps">
+          <li><p>오른쪽 위 <kbd>≡</kbd> → <kbd>여행 관리</kbd> → <kbd>같이 가는 사람</kbd>을 여세요.</p></li>
+          <li><p><strong>같이 고치기</strong>: 간편 로그인(카카오·네이버·구글) 후 <kbd>이 여행 함께 편집 켜기</kbd>를 누르고, 초대 링크를 카톡으로 보내세요. 앱을 쓰는 친구는 <kbd>초대 코드로 참여</kbd>에 코드를 넣으면 돼요.</p></li>
+          <li><p><strong>일정만 보여 주기</strong>: 로그인 없이 이름을 넣고, 함께하는 일정만 골라 링크로 보내요.</p></li>
+        </ol>
+        <p class="install-note">테스트 기간에는 구글·네이버 로그인이 등록된 분만 돼요. 카카오 로그인은 누구나 돼요.</p>
+      </div>
+    </section>
+
+    <section class="install-section install-guide" id="iphone" aria-labelledby="install-iphone-title">
+      <header>
+        <h2 class="install-heading" id="install-iphone-title">아이폰에 추가하기</h2>
+        <p class="install-subtitle">홈 화면에 웹 앱 추가</p>
+      </header>
+      <div class="install-instructions">
+        <ol class="install-steps">
+          <li>
+            <h3>Safari에서 열기</h3>
+            <p>Safari 주소창에 <a class="install-link" href="./">trip.studioxo.net</a>을 입력하세요. 카카오톡 안에서 이 안내를 열었다면 메뉴 <kbd>⋯</kbd>에서 <kbd>Safari로 열기</kbd>를 선택한 뒤 XO Trip 주소로 이동하세요.</p>
+          </li>
+          <li>
+            <h3>공유 누르기</h3>
+            <p>주소창 근처의 공유 버튼(네모에서 위로 화살표가 나오는 모양)을 누르세요.
+              <svg class="install-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 8H5v13h14V8h-3M12 14V2M8.5 5.5 12 2l3.5 3.5"/></svg>
+              화면에 공유 버튼이 보이지 않으면 <kbd>페이지 메뉴</kbd>에서 <kbd>공유</kbd>를 누르세요.</p>
+          </li>
+          <li>
+            <h3>홈 화면에 추가하기</h3>
+            <p>공유 메뉴를 아래로 내려 <kbd>홈 화면에 추가</kbd>를 누르세요. 이 항목이 없다면 목록 맨 아래 <kbd>동작 편집</kbd>에서 추가하세요.</p>
+          </li>
+          <li>
+            <h3>추가 누르기</h3>
+            <p>이름이 ‘XO Trip’인지 확인하세요. <kbd>웹 앱으로 열기</kbd>가 보이면 켠 뒤 <kbd>추가</kbd>를 누르세요.</p>
+          </li>
+          <li>
+            <h3>홈 화면에서 XO Trip 열기</h3>
+            <p>홈 화면의 XO Trip 아이콘을 누르세요. 주소창 없이 앱처럼 열려요. 오프라인에서 쓰려면 인터넷이 연결된 상태에서 한 번 열어 두세요.</p>
+          </li>
+        </ol>
+        <div class="install-notes">
+          <aside class="install-note">
+            <h3>홈 화면에 추가가 안 보일 때</h3>
+            <p>카카오톡이나 다른 앱 안에서 보고 있다면 메뉴 <kbd>⋯</kbd>에서 <kbd>Safari로 열기</kbd>를 눌러 다시 시도하세요.</p>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section class="install-section install-guide" aria-labelledby="install-backup-title">
+      <header>
+        <h2 class="install-heading" id="install-backup-title">여행 기록 백업</h2>
+      </header>
+      <div class="install-instructions">
+        <ol class="install-steps">
+          <li><p>앱 오른쪽 위 메뉴 <kbd>≡</kbd>에서 <kbd>여행 관리</kbd>를 여세요.</p></li>
+          <li><p><kbd>설정</kbd>의 백업 메뉴에서 <kbd>파일로 저장</kbd>(웹에서는 <kbd>백업 파일로 저장</kbd>)을 누르세요. 받은 파일은 드라이브나 나에게 보낸 메시지처럼 다시 찾기 쉬운 곳에 보관하세요.</p></li>
+          <li><p>새 휴대폰에서 같은 메뉴의 <kbd>백업 불러오기</kbd>를 누르고 저장한 파일을 선택하세요. 확인 화면이 나오면 내용을 확인하고 복원하세요.</p></li>
+        </ol>
+        <p class="install-note install-backup-note">기기에 저장한 여행 기록은 앱을 지우거나 브라우저 데이터를 삭제하면 사라질 수 있어요. 여행 전이나 휴대폰을 바꾸기 전에 백업해 두세요.</p>
+      </div>
+    </section>
+
+    <footer class="install-footer">
+      <p>써 보고 불편한 점, 이상한 곳은 편하게 알려 주세요 🙏</p>
+      <p>Studio XO</p>
+    </footer>
+  </main>
+</body>
+</html>
