@@ -368,7 +368,7 @@ function timelineRow(trip, item, index, count, leg, isDone, cancelled, isNext) {
           <time>${escape(item.time || "—")}</time>
           <span class="stop-cat">${escape(cat)}</span>
           ${item.isFixedTime ? `<span class="tag-pin" title="고정 시간">${icon("push_pin")}</span>` : ""}
-          ${item.together ? `<span class="tag-pin" title="메이트와 함께">${icon("group")}</span>` : ""}
+          ${item.together ? `<span class="tag-pin" title="같이 가는 사람과 함께">${icon("group")}</span>` : ""}
           ${status ? `<span class="tag ${escape(tone)}">${escape(status)}</span>` : ""}
           ${editing ? "" : `<button type="button" class="stop-check" data-action="done" data-id="${escape(item.id)}" aria-pressed="${isDone}" aria-label="완료"><span aria-hidden="true">${isDone ? "✓" : ""}</span></button>`}
         </div>
@@ -454,7 +454,7 @@ function renderItemDetail() {
       ${item.memo ? `<div class="detail-kicker">메모</div><div class="detail-block">${escape(stripEmojiLocal(item.memo))}</div>` : ""}
       <div class="detail-kicker">함께 하는 일정</div>
       <div class="together-row">
-        <span class="switch-label">${item.together ? "메이트와 함께하는 일정" : "나만 보는 일정"}</span>
+        <span class="switch-label">${item.together ? "같이 가는 사람과 함께하는 일정" : "나만 보는 일정"}</span>
         <button type="button" class="filter-pill ${item.together ? "on" : ""}" data-action="together-toggle" data-id="${escape(item.id)}" data-on="${!item.together}" aria-pressed="${item.together}">${item.together ? "함께" : "나만"}</button>
       </div>
       ${item.together && mates.length > 1 ? `<div class="mate-pills">${mates.map(m => {
@@ -1014,7 +1014,7 @@ function openItemEditor(item) {
       <label>소요(분)<input name="duration" type="number" min="1" max="1440" value="${value.durationMinutes || model.defaultDuration(value.cat)}"></label>
     </div>
     <label class="inline"><input type="checkbox" name="fixed" ${value.isFixedTime ? "checked" : ""}> 고정 시간</label>
-    <label class="inline"><input type="checkbox" name="together" ${value.together ? "checked" : ""}> 메이트와 함께하는 일정</label>
+    <label class="inline"><input type="checkbox" name="together" ${value.together ? "checked" : ""}> 같이 가는 사람과 함께하는 일정</label>
     <button class="button">${isNew ? "추가" : "저장"}</button>
     ${!isNew ? `<button type="button" class="remove" data-action="item-delete" data-id="${escape(item.id)}">일정 삭제</button>` : ""}</form>`);
 }

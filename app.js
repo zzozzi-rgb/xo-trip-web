@@ -476,12 +476,11 @@ function renderManagerSheet() {
       <label class="small-action file-button">일정 파일 열기<input type="file" accept=".json,application/json" data-import hidden></label>
     </div>
     ${sectionHeader("여행 도구", "", 16)}
-    ${managerEntry("auto_awesome", "AI로 여행 만들기 · 수정", "ai", aiPanelHtml(trip))}
+    ${managerEntry("auto_awesome", "AI로 여행 만들기 · 수정", "ai", () => aiPanelHtml(trip))}
     ${hairline()}
-    ${managerEntry("group", "여행 메이트 · 부분 공유", "mates", matesPanelHtml(trip))}
+    ${managerEntry("group", "같이 가는 사람", "people", () => peoplePanelHtml(trip))}
     ${hairline()}
-    ${globalThis.XO_CLOUD_UI ? managerEntry("group", "함께 편집 · 로그인", "together", globalThis.XO_CLOUD_UI.sectionHtml(trip)) + hairline() : ""}
-    ${managerEntry("settings", "설정", "settings", settingsPanelHtml(trip))}
+    ${managerEntry("settings", "설정", "settings", () => settingsPanelHtml(trip))}
   `;
 }
 
@@ -498,7 +497,7 @@ function managerTripRow(trip, current, canDelete) {
   </div>`;
 }
 
-function managerEntry(iconName, title, panel, contentHtml) {
+function managerEntry(iconName, title, panel, renderContent) {
   const open = managerPanel === panel;
   return `<div class="manager-entry ${open ? "open" : ""}">
     <button type="button" class="manager-entry-head" data-action="manager-toggle" data-panel="${panel}" aria-expanded="${open}">
@@ -506,7 +505,7 @@ function managerEntry(iconName, title, panel, contentHtml) {
       <span class="manager-entry-title">${escape(title)}</span>
       ${icon("chevron_down", "manager-chev")}
     </button>
-    ${open ? `<div class="manager-entry-body">${contentHtml}</div>` : ""}
+    ${open ? `<div class="manager-entry-body">${renderContent()}</div>` : ""}
   </div>`;
 }
 
@@ -542,7 +541,26 @@ function settingsPanelHtml(trip) {
   </div>`;
 }
 
-// ---- 메이트 공유 (여행 메이트 · 부분 공유 패널) ---------------------------
+// ---- 같이 가는 사람 -----------------------------------------------------
+
+function peoplePanelHtml(trip) {
+  const collaboration = globalThis.XO_CLOUD_UI?.sectionHtml(trip);
+  return `
+    ${collaboration ? `<section class="people-section">
+      <header class="people-heading">
+        <h3>같이 고치기</h3>
+        <p class="meta">초대 링크로 들어온 사람과 일정을 함께 고칩니다. 둘 다 로그인이 필요해요.</p>
+      </header>
+      ${collaboration}
+    </section>` : ""}
+    <section class="people-section">
+      <header class="people-heading">
+        <h3>일정만 보여 주기</h3>
+        <p class="meta">앱이나 로그인이 없어도 돼요. 이름을 넣고 함께하는 일정만 골라 링크로 보냅니다. 개인 일정은 자동으로 빠져요.</p>
+      </header>
+      <div data-mates-panel>${matesPanelHtml(trip)}</div>
+    </section>`;
+}
 
 function initMateSelection(mate) {
   if (mateSelectedFor === mate) return;
@@ -554,14 +572,38 @@ function initMateSelection(mate) {
   mateSelectedFor = mate;
 }
 
+function mateNamesHtml(mate) {
+  return `
+    <datalist id="mate-list">${state.mates.map(m => `<option value="${escape(m)}"></option>`).join("")}</datalist>
+    ${state.mates.length ? `<div class="filter-strip">${state.mates.map(m => `<button type="button" class="filter-pill ${m === mate ? "on" : ""}" data-action="mate-pick" data-mate="${escape(m)}">${escape(m)}</button>`).join("")}</div>` : ""}`;
+}
+
+function addCloudMateNames(names) {
+  const count = state.mates.length;
+  const known = new Set(state.mates.map(name => name.trim()));
+  for (const name of names) {
+    if (!name || known.has(name)) continue;
+    known.add(name);
+    state.mates.push(name);
+  }
+  if (state.mates.length === count) return;
+  save();
+  const choices = $("#sheet-body [data-mate-names]");
+  if (choices) choices.innerHTML = mateNamesHtml(currentMate);
+}
+
+function renderMatesPanel(trip) {
+  const panel = $("#sheet-body [data-mates-panel]");
+  if (panel) panel.innerHTML = matesPanelHtml(trip);
+}
+
 function matesPanelHtml(trip) {
   const mate = currentMate;
   initMateSelection(mate);
   return `<div class="manager-panel">
-    <label class="meta">메이트 이름</label>
+    <label class="meta" for="mate-name">이름</label>
     <input id="mate-name" class="mate-name-input" list="mate-list" value="${escape(mate)}" placeholder="이름 입력" style="border:1px solid var(--outline);border-radius:10px;padding:10px;background:var(--surface-container-lowest)">
-    <datalist id="mate-list">${state.mates.map(m => `<option value="${escape(m)}"></option>`).join("")}</datalist>
-    ${state.mates.length ? `<div class="filter-strip">${state.mates.map(m => `<button type="button" class="filter-pill ${m === mate ? "on" : ""}" data-action="mate-pick" data-mate="${escape(m)}">${escape(m)}</button>`).join("")}</div>` : ""}
+    <div class="mate-names" data-mate-names>${mateNamesHtml(mate)}</div>
     <div class="manager-panel-row">
       <button type="button" class="small-action" data-action="mate-meal-flight">식사·항공 한 번에 함께</button>
       <button type="button" class="small-action" data-action="mate-unshare-all">함께 모두 해제</button>
@@ -910,7 +952,7 @@ function mateMarkMealFlight() {
   });
   setItems(trip, next);
   mateSelectedFor = "";
-  renderManagerSheet();
+  renderMatesPanel(trip);
   toast(count > 0 ? "식사·카페·항공 " + count + "건을 '함께'로 표시했습니다" : "새로 표시할 식사·항공 일정이 없습니다");
 }
 function mateUnshareAll() {
@@ -918,14 +960,14 @@ function mateUnshareAll() {
   const count = itemsOf(trip).filter(i => i.together).length;
   setItems(trip, itemsOf(trip).map(item => ({ ...item, together: false, togetherMates: [] })));
   mateSelectedFor = "";
-  renderManagerSheet();
+  renderMatesPanel(trip);
   toast(count > 0 ? "'함께' 표시 " + count + "건을 모두 껐습니다" : "'함께' 표시가 없습니다");
 }
 
 async function makeMateShortLink() {
   const trip = activeTrip();
   const mate = ($("#mate-name")?.value || "").trim();
-  if (!mate) { toast("메이트 이름을 입력해 주세요."); return; }
+  if (!mate) { toast("이름을 입력해 주세요."); return; }
   if (!state.mates.includes(mate)) { state.mates.push(mate); save(); }
   const shared = model.shareableItems(itemsOf(trip), mate, mateSelected);
   if (!shared.length) { toast("보낼 일정이 없습니다. 함께할 일정을 한 개 이상 체크해 주세요."); return; }
@@ -957,14 +999,14 @@ async function loadMateReactions(mate, announce) {
   const shareId = shareLinkId(trip, mate);
   if (!shareId) { if (announce) toast("먼저 '짧은 링크 만들기'로 짧은 링크를 만들어 주세요"); return; }
   mateReactionsCache[mate] = { loading: true, list: null, error: false };
-  renderManagerSheet();
+  renderMatesPanel(trip);
   try {
     const list = await fetchReactions(shareId);
     mateReactionsCache[mate] = { loading: false, list, error: false };
   } catch (error) {
     mateReactionsCache[mate] = { loading: false, list: null, error: true };
   }
-  renderManagerSheet();
+  if (activeTrip()?.id === trip.id && currentMate === mate) renderMatesPanel(trip);
 }
 function reactionsHtml(mate) {
   const trip = activeTrip();
@@ -1225,7 +1267,7 @@ function applyAiEdit(data, trip) {
 async function makeMateLink() {
   const trip = activeTrip();
   const mate = $("#mate-name")?.value.trim() || "";
-  if (!mate) { toast("메이트 이름을 입력해 주세요."); return; }
+  if (!mate) { toast("이름을 입력해 주세요."); return; }
   if (!state.mates.includes(mate)) { state.mates.push(mate); save(); }
   const result = await model.mateLink(trip, itemsOf(trip), ticketsOf(trip), mate, mateSelected);
   if (!result) { toast("보낼 일정이 없습니다. 함께할 일정을 한 개 이상 체크해 주세요."); return; }
@@ -1240,7 +1282,7 @@ async function makeMateLink() {
 function exportMateJson() {
   const trip = activeTrip();
   const mate = $("#mate-name")?.value.trim() || "";
-  if (!mate) { toast("메이트 이름을 입력해 주세요."); return; }
+  if (!mate) { toast("이름을 입력해 주세요."); return; }
   if (!state.mates.includes(mate)) { state.mates.push(mate); save(); }
   const json = model.mateJson(trip, itemsOf(trip), ticketsOf(trip), mate, mateSelected);
   if (!json) { toast("보낼 일정이 없습니다. 함께할 일정을 한 개 이상 체크해 주세요."); return; }
@@ -1421,7 +1463,7 @@ document.addEventListener("click", async event => {
     case "phrase-speak": speakCard(btn.dataset.index); break;
     case "speak": speakNow(); break;
     case "bigcard-close": closeBigCard(); break;
-    case "mate-pick": currentMate = btn.dataset.mate; renderManagerSheet(); break;
+    case "mate-pick": currentMate = btn.dataset.mate; renderMatesPanel(trip); break;
     case "mate-link": makeMateLink(); break;
     case "mate-json": exportMateJson(); break;
     case "mate-short-link": makeMateShortLink(); break;

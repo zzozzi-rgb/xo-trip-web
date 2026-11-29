@@ -814,6 +814,14 @@ dialog {
 }
 
 .manager-panel { display: grid; gap: 8px; }
+.people-section + .people-section {
+  border-top: 1px solid var(--outline-variant);
+  margin-top: 18px;
+  padding-top: 18px;
+}
+.people-heading { margin-bottom: 10px; }
+.people-heading h3 { font-size: 14px; font-weight: 600; }
+.people-heading .meta { margin-top: 3px; }
 .step-heading { display: flex; align-items: center; gap: 8px; padding-bottom: 10px; }
 .step-num {
   width: 18px; height: 18px; flex: none;
@@ -835,6 +843,7 @@ dialog {
 
 /* mate panel */
 .mate-row { display: flex; align-items: center; gap: 8px; }
+.mate-names { display: contents; }
 .mate-list { display: grid; gap: 10px; margin-top: 4px; }
 .share-days { display: grid; gap: 6px; min-width: 0; border: 1px solid var(--outline-variant); border-radius: 12px; padding: 10px 12px; }
 .share-days legend { font-weight: 800; font-size: 12px; padding: 0 4px; }
@@ -1714,7 +1723,6 @@ html:has(.ai-wizard[open], .ai-sheet[open]) { overflow: hidden; }
 
 /* ---- 소셜 로그인 ---- */
 .button:disabled { opacity: .4; cursor: default; }
-.social-buttons { margin-top: 10px; }
 .social-divider { margin-top: 14px; text-align: center; }
 .social-divider::before, .social-divider::after { content: " — "; color: var(--outline-variant); }
 
@@ -1752,17 +1760,20 @@ html:has(.ai-wizard[open], .ai-sheet[open]) { overflow: hidden; }
 .schedule-empty .empty-actions .button { flex: 1; }
 
 /* ---- 소셜 로그인 버튼 (각 회사 버튼 가이드) ------------------------ */
-.social-buttons { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.social-login { margin-top: 12px; text-align: center; }
+.social-login > .meta { margin: 0 0 8px; }
+.social-buttons { display: flex; justify-content: center; gap: 16px; }
+.social-provider { display: grid; justify-items: center; align-content: start; gap: 4px; }
 .brand-login {
-  position: relative; display: flex; align-items: center; justify-content: center;
-  width: 100%; height: 48px; border-radius: 12px; border: 1px solid transparent;
-  font-size: 15px; font-weight: 600; letter-spacing: 0; cursor: pointer;
+  display: grid; place-items: center;
+  width: 52px; height: 52px; border-radius: 50%; border: 1px solid transparent;
 }
-.brand-login .brand-logo { position: absolute; left: 16px; display: grid; place-items: center; width: 18px; height: 18px; }
-.brand-login--kakao { background: #FEE500; color: rgba(0,0,0,.85); }
-.brand-login--naver { background: #03C75A; color: #fff; }
-.brand-login--google { background: #fff; color: #1F1F1F; border-color: #747775; }
-.brand-login:disabled { opacity: .5; }
+.brand-logo { display: grid; place-items: center; }
+.brand-login--kakao { background: #FEE500; }
+.brand-login--naver { background: #03C75A; }
+.brand-login--google { background: #fff; border-color: #DADCE0; }
+.brand-login:disabled { opacity: .5; cursor: default; }
+.social-label { color: var(--on-surface-variant); font-size: 11px; line-height: 16px; }
 .welcome-login { text-align: center; }
 .welcome-login .meta { font-size: 13px; }
 .welcome-login .text-button { display: block; width: 100%; padding: 12px 0 4px; font-size: 14px; }
