@@ -67,6 +67,13 @@ function airportOf(raw) {
   return { code: "", city: text.slice(0, 20) };
 }
 
+// 편명: 제목에서 먼저 찾고, 없으면 부제·메모에서 찾는다. 좌석(32A)·시각(09:30)은 편명으로 보지 않는다.
+function flightNumberOf(ticket) {
+  const haystack = [ticket.subtitle, ticket.note].filter(Boolean).join(" ");
+  const m = /\b([A-Z]{2}|[0-9][A-Z]|[A-Z][0-9])\s?(\d{2,4})\b/.exec(haystack);
+  return m ? m[1] + m[2] : "";
+}
+
 function parseFlight(ticket) {
   const subtitle = ticket.subtitle || "";
   const times = [...subtitle.matchAll(/(\d{1,2}:\d{2})/g)].map(m => m[1]);
@@ -74,8 +81,9 @@ function parseFlight(ticket) {
   const segments = subtitle.split("→");
   const from = airportOf(segments[0] || "");
   const to = airportOf(segments[1] || "");
-  const flightNo = (/[A-Z]{2}\s?\d{3,4}/.exec(ticket.title) || [""])[0].replace(/\s/g, "");
-  const airline = flightNo ? ticket.title.split(flightNo)[0].replace(/[-·\s]+$/, "").trim() : ticket.title;
+  const fromTitle = (/[A-Z]{2}\s?\d{3,4}/.exec(ticket.title) || [""])[0];
+  const flightNo = (fromTitle || flightNumberOf(ticket)).replace(/\s/g, "");
+  const airline = fromTitle ? ticket.title.split(fromTitle)[0].replace(/[-·\s]+$/, "").trim() : (flightNo ? "" : ticket.title);
   const cabin = subtitle.includes("이코노미") ? "이코노미" : subtitle.includes("비즈니스") ? "비즈니스" : subtitle.includes("퍼스트") ? "퍼스트" : "";
   const seatClass = (/\(([A-Z])\)/.exec(subtitle) || [])[1] || "";
   const terminal = (/T\d/.exec(subtitle) || [""])[0] || "";
@@ -1032,13 +1040,16 @@ function refreshPrepChecks(trip) {
   card.querySelector("#prep-item-text").focus();
 }
 
-const JAPAN_CONSULATE_PHONE = "+81-3-3455-2601";
+// 어느 나라에서나 걸 수 있는 외교부 24시간 영사콜센터를 기본 추천으로 둔다.
+const MOFA_CONSULAR_PHONE = "+82-2-3210-0404";
+const MOFA_CONSULAR_NAME = "외교부 영사콜센터(24시간)";
+const JAPAN_CONSULATE_HINT = "오사카·교토·고베는 주오사카 총영사관, 후쿠오카는 주후쿠오카 총영사관이 가까워요 (번호 확인 필요)";
 const PREP_EMERGENCY_FIELDS = [
   ["name", "내 이름"],
   ["bloodType", "혈액형"],
   ["contactName", "한국 비상 연락처 이름"],
   ["contactPhone", "한국 비상 연락처 전화번호", "tel"],
-  ["consulatePhone", "현지 대사관·영사관 전화번호", "tel"],
+  ["consulatePhone", "영사콜센터·대사관 전화번호", "tel"],
   ["localPhone", "현지 긴급 번호 직접 지정", "tel"],
   ["stayAddress", "숙소 주소"],
   ["memo", "메모 (알레르기 등)", "textarea"],
@@ -1056,10 +1067,9 @@ function prepEmergencyRegion(trip) {
 }
 
 function prepEmergencyData(trip) {
-  const region = prepEmergencyRegion(trip);
   const saved = prepTripData(prepStore(PREP_EMERGENCY_KEY), trip);
   return {
-    consulatePhone: region === "japan" ? JAPAN_CONSULATE_PHONE : "",
+    consulatePhone: MOFA_CONSULAR_PHONE,
     ...saved,
   };
 }
@@ -1081,9 +1091,16 @@ function prepPhoneLink(value) {
 }
 
 function prepConsulateHint(region, phone) {
-  return region === "japan" && prepDialNumber(phone) === prepDialNumber(JAPAN_CONSULATE_PHONE)
-    ? `<small class="meta">추천 번호 · 주일본 대한민국 대사관 영사과 (근무시간)</small>`
-    : "";
+  const number = prepDialNumber(phone);
+  if (!number || number !== prepDialNumber(MOFA_CONSULAR_PHONE)) return "";
+  return `<small class="meta">${MOFA_CONSULAR_NAME} · 어느 나라에서나 걸 수 있어요</small>`;
+}
+
+// 카드에는 "외교부 영사콜센터(24시간) +82-2-3210-0404"처럼 이름과 번호를 한 줄로 보여 준다.
+function prepConsulateValue(region, phone) {
+  const isDefault = prepDialNumber(phone) === prepDialNumber(MOFA_CONSULAR_PHONE);
+  const line = isDefault ? `<span>${MOFA_CONSULAR_NAME} ${prepPhoneLink(phone)}</span>` : prepPhoneLink(phone);
+  return line + (region === "japan" ? `<small class="meta">${JAPAN_CONSULATE_HINT}</small>` : "");
 }
 
 function prepEmergencyDetails(trip) {
@@ -1093,7 +1110,7 @@ function prepEmergencyDetails(trip) {
   const fields = [
     ["이름 · 혈액형", escape([data.name, data.bloodType].filter(Boolean).join(" · ") || "미입력")],
     ["한국 비상 연락처", `${data.contactName ? `<span>${escape(data.contactName)}</span>` : ""}${data.contactPhone || !data.contactName ? prepPhoneLink(data.contactPhone) : ""}`],
-    ["현지 대사관·영사관", prepPhoneLink(data.consulatePhone) + prepConsulateHint(region, data.consulatePhone)],
+    ["현지 영사콜센터·대사관", prepConsulateValue(region, data.consulatePhone)],
     ["현지 긴급 번호", numbers.map(([label, number]) => `<span>${label ? escape(label) + " " : ""}${prepPhoneLink(number)}</span>`).join("")],
     ["숙소 주소", escape(data.stayAddress || "미입력")],
   ];
@@ -1258,13 +1275,17 @@ document.addEventListener("submit", event => {
 }, true);
 
 // 예약·티켓 코드를 복사하면 토스트로 알린다 (app.js 의 copy 핸들러보다 먼저 실행).
+// 실제 마크업: 티켓 카드·예약 카드는 .code-chip, 탑승권 카드의 예약 번호는 .bp-field 다.
 document.addEventListener("click", event => {
   const btn = event.target.closest('[data-action="copy"]');
-  if (!btn || !btn.classList.contains("code-chip")) return;
-  if (typeof copyToClipboard !== "function") return;
-  if (copyToClipboard(btn.dataset.copy || "") && typeof toast === "function") {
-    toast("예약 번호를 복사했어요");
-  }
+  if (!btn || !btn.dataset.copy) return;
+  if (!btn.classList.contains("code-chip") && !btn.classList.contains("bp-field")) return;
+  if (typeof copyToClipboard !== "function" || typeof toast !== "function") return;
+  if (!copyToClipboard(btn.dataset.copy)) return;
+  // 여기서 복사했으니 app.js 의 copy 핸들러가 한 번 더 복사하며 버튼 글자를 "복사됨"으로
+  // 바꿔 칩 모양을 망가뜨리지 않게 막는다. 토스트는 이 한 곳에서만 띄운다.
+  event.stopImmediatePropagation();
+  toast("예약번호를 복사했어요");
 }, true);
 
 function openTicketEditor(t) {

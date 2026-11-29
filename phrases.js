@@ -376,6 +376,16 @@ globalThis.XO_PHRASES = (() => {
   const HANGUL = /[가-힣]/;
   const ARROW = /\s*(?:→|->)\s*/;
 
+  // 카메라·빈티지 문장 묶음은 주인장 취향이다. 그런 일정이 있는 여행에서만 보여 준다.
+  const CAMERA_CATS = ["CAMERA", "PHOTO"];
+  const CAMERA_WORDS = ["카메라", "필름", "빈티지"];
+
+  function hasCameraStop(items) {
+    return (items || []).some(item => item && (
+      CAMERA_CATS.includes(item.cat) ||
+      CAMERA_WORDS.some(w => String(item.title || "").includes(w))));
+  }
+
   function localPlaceName(item) {
     const nameLocal = String(item.nameLocal || "").trim();
     if (nameLocal) return nameLocal;
@@ -390,6 +400,25 @@ globalThis.XO_PHRASES = (() => {
     if (item.cat !== "MOVE") return "";
     const parts = String(item.title || "").split(ARROW).map(part => part.trim()).filter(Boolean);
     return parts.length > 1 ? parts[parts.length - 1] : "";
+  }
+
+  // 카드의 한국어 뜻에 쓸 장소 이름. '호텔 그레이스리 신주쿠 체크인' → '호텔 그레이스리 신주쿠'.
+  function placeNameOf(item, title, noiseWords) {
+    let name = String(title || "");
+    (noiseWords || []).forEach(w => { name = name.split(w).join(" "); });
+    name = name.replace(ARROW, " ").replace(/[·,\-–—/()[\]{}]+/g, " ").replace(/\s+/g, " ").trim();
+    if (name) return name;
+    const local = String(item.nameLocal || "").trim();
+    return local || String(title || "").trim();
+  }
+
+  function kickerWith(name, suffix) {
+    return name && name !== suffix ? name + " · " + suffix : suffix;
+  }
+
+  function withAddress(c, address) {
+    if (address) c.address = address;
+    return c;
   }
 
   function tripPlaceCards(items, code) {
@@ -407,25 +436,43 @@ globalThis.XO_PHRASES = (() => {
         if (!q) continue;
       }
       const title = destination || String(item.title || "").trim() || q;
-      entries.push({ item, q, title });
+      entries.push({ item, q, title, address: String(item.address || "").trim() });
     }
     if (entries.length < 3) return [];
     const t = PLACE_TEMPLATES[String(code || "").toLowerCase()] || PLACE_TEMPLATES.en;
     const out = [];
     const seen = new Set();
-    for (const { item, q, title } of entries) {
+    for (const { item, q, title, address } of entries) {
       if (out.length >= 20) break;
       if (seen.has(q)) continue;
       seen.add(q);
       const text = (String(item.title || "") + " " + (item.memo || "") + " " + (item.status || "")).toLowerCase();
       if (STAY_HINTS.some(w => text.includes(w.toLowerCase()))) {
-        out.push(card(title + " · 체크인", q + "\n" + t.checkin.text, t.checkin.read, title + "에 체크인할게요"));
+        const stayName = placeNameOf(item, title, ["체크인", "체크아웃", "숙소"]);
+        out.push(withAddress(card(
+          kickerWith(stayName, "체크인"),
+          q + "\n" + t.checkin.text,
+          t.checkin.read,
+          "체크인할게요" + (stayName && stayName !== "체크인" ? " · " + stayName : "")
+        ), address));
       } else if (MEAL_CATS.includes(item.cat) && text.includes("예약")) {
-        out.push(card(title + " · 예약", q + "\n" + t.booked.text, t.booked.read, title + " 예약했어요"));
+        const shopName = placeNameOf(item, title, ["예약", "예약자"]);
+        out.push(withAddress(card(
+          kickerWith(shopName, "예약"),
+          q + "\n" + t.booked.text,
+          t.booked.read,
+          "예약했어요" + (shopName && shopName !== "예약" ? " · " + shopName : "")
+        ), address));
       }
-      out.push(card(title, q + "\n" + t.go.text, t.go.read, title + "까지 가 주세요"));
+      out.push(withAddress(card(title, q + "\n" + t.go.text, t.go.read, title + "까지 가 주세요"), address));
     }
     return out.slice(0, 20);
+  }
+
+  // 상황 순서. 일정(items)을 넘기면 카메라·빈티지 일정이 없는 여행에서 shop 묶음을 뺀다.
+  function situationOrder(items) {
+    if (!items) return SITUATION_ORDER;
+    return hasCameraStop(items) ? SITUATION_ORDER : SITUATION_ORDER.filter(s => s !== "shop");
   }
 
   return {
@@ -433,7 +480,7 @@ globalThis.XO_PHRASES = (() => {
     packs,
     of,
     has,
-    situationOrder: () => SITUATION_ORDER,
+    situationOrder,
     situationLabels: SITUATION_LABELS,
     labelOf,
     cards,

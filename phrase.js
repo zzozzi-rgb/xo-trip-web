@@ -117,6 +117,7 @@ function openBigCard(card) {
   $("#bigcard-body").innerHTML = `
     ${card.title ? `<span class="eyebrow">${escape(card.title)}</span>` : ""}
     <p class="big-jp${size}"${language ? ` lang="${escape(language)}"` : ""}>${escape(localText)}</p>
+    ${card.address ? `<p class="big-reading">${escape(card.address)}</p>` : ""}
     ${card.reading ? `<p class="big-reading">${escape(card.reading)}</p>` : ""}
     ${card.korean ? `<p class="big-kr">${escape(card.korean)}</p>` : ""}
     ${"speechSynthesis" in window ? `<button type="button" class="bigcard-speak" data-action="speak" aria-label="${escape(phraseSpeakLabel(card))}">${icon("volume_up")}소리로 읽기</button>` : ""}
@@ -176,6 +177,7 @@ function phraseRowHtml(card, language, removable = false) {
     <button type="button" class="phrase-row-text" data-action="phrase-open" data-index="${i}">
       ${card.title ? `<span class="phrase-kicker">${escape(card.title)}</span>` : ""}
       <span class="phrase-jp" lang="${escape(language)}">${escape(jp)}</span>
+      ${card.address ? `<span class="phrase-reading">${escape(card.address)}</span>` : ""}
       ${card.reading ? `<span class="phrase-reading">${escape(card.reading)}</span>` : ""}
       ${card.korean ? `<span class="phrase-kr">${escape(card.korean)}</span>` : ""}
     </button>
@@ -190,11 +192,16 @@ function renderPhraseSheet(trip, pack) {
   const P = globalThis.XO_PHRASES;
   const name = readTravelerName();
   const custom = customPhrasesFor(pack.code);
+  const items = itemsOf(trip);
+  const order = P.situationOrder(items);
 
   let focus = [];
-  if (phraseFocusId) focus = P.situationsFor(itemsOf(trip).find(i => i.id === phraseFocusId));
+  if (phraseFocusId) {
+    focus = P.situationsFor(items.find(i => i.id === phraseFocusId))
+      .filter(s => order.includes(s));
+  }
   const focusedCards = P.focused(pack.code, focus, name);
-  const restGroups = P.situationOrder().filter(s =>
+  const restGroups = order.filter(s =>
     s !== "basic" && !focus.includes(s) && (pack.groups[s] || []).length);
   const restCount = restGroups.reduce((n, s) => n + pack.groups[s].length, 0);
   const tripCards = trip.showCards || [];
@@ -229,14 +236,14 @@ function renderPhraseSheet(trip, pack) {
   }
 
   // 일정이 어느 정도 채워지면 장소 카드가 자동으로 생긴다(택시 기사에게 보여 주기 좋게).
-  const placeCards = P.tripPlaceCards ? P.tripPlaceCards(itemsOf(trip), pack.code) : [];
+  const placeCards = P.tripPlaceCards ? P.tripPlaceCards(items, pack.code) : [];
   if (placeCards.length && !focus.length) {
     parts.push(phraseSection("이 여행 장소", placeCards.length + "곳 · 일정에서 자동으로 만들었어요"));
     placeCards.forEach(c => parts.push(phraseRowHtml(c, pack.code)));
   }
 
   if (!focus.length) {
-    P.situationOrder().forEach(s => {
+    order.forEach(s => {
       if (!(pack.groups[s] || []).length) return;
       parts.push(phraseSection(P.labelOf(pack, s), ""));
       pack.groups[s].forEach(c => parts.push(phraseRowHtml(c, pack.code)));

@@ -571,10 +571,51 @@ function deleteWish(id) {
   state.wishlist[trip.id] = wishOf(trip).filter(w => w.id !== id);
   save(); closeDialog(); render();
 }
+// "구매 완료"가 만든 장부 항목이 어떤 살 것 항목에서 왔는지 기억한다.
+// dutyOf()는 모르는 필드를 버리므로 state 에 있는 원본 행을 그대로 읽고 쓴다.
+function rawDuty(trip) {
+  return Array.isArray(state.duty[trip.id]) ? state.duty[trip.id] : [];
+}
+
+function linkPurchaseDuty(wishId) {
+  const trip = activeTrip();
+  if (!trip || !wishId) return;
+  const wish = wishOf(trip).find(w => w.id === wishId);
+  if (!wish || !wish.purchased || !(wish.paidYen > 0)) return;
+  const list = rawDuty(trip);
+  const entry = [...list].reverse().find(d => d && !d.wishId && d.name === wish.name && Number(d.yen) === wish.paidYen);
+  if (!entry) return;
+  entry.wishId = wishId;
+  state.duty[trip.id] = list;
+  save();
+}
+
+// 장부 항목과 살 것 항목을 잇는다. 예전에 만든 항목은 wishId 가 없어 이름·금액으로 찾는다.
+function wishIdOfDuty(trip, duty) {
+  if (!duty) return "";
+  if (duty.wishId) return duty.wishId;
+  const code = tripCurrencyCode(trip);
+  const sameCurrency = !code || !duty.currency || String(duty.currency).toUpperCase() === code;
+  const matches = sameCurrency
+    ? wishOf(trip).filter(w => w.purchased && w.name === duty.name && w.paidYen === Number(duty.yen))
+    : [];
+  return matches.length === 1 ? matches[0].id : "";
+}
+
+function resetWishPurchase(trip, wishId) {
+  const list = wishOf(trip);
+  if (!list.some(w => w.id === wishId)) return;
+  state.wishlist[trip.id] = list.map(w => w.id === wishId ? { ...w, purchased: false, paidYen: 0 } : w);
+}
+
 function deleteDuty(id) {
   const trip = activeTrip();
   if (!window.confirm("이 항목을 삭제할까요?")) return;
-  state.duty[trip.id] = dutyOf(trip).filter(d => d.id !== id);
+  const raw = rawDuty(trip);
+  const target = raw.find(d => d && d.id === id) || dutyOf(trip).find(d => d.id === id);
+  const wishId = wishIdOfDuty(trip, target);
+  state.duty[trip.id] = raw.length ? raw.filter(d => !d || d.id !== id) : dutyOf(trip).filter(d => d.id !== id);
+  if (wishId) resetWishPurchase(trip, wishId);
   save(); closeDialog(); render();
 }
 function toggleDutyRefund(id) {
@@ -621,6 +662,12 @@ document.addEventListener("submit", event => {
     setBudget(trip.id, value > 0 ? value : 0);
     budgetEditTripId = null;
     render();
+    return;
+  }
+  if (kind === "purchase") {
+    // app.js 핸들러가 장부 항목을 만든 뒤에 살 것 id 를 붙인다.
+    const wishId = event.target.dataset.id;
+    Promise.resolve().then(() => linkPurchaseDuty(wishId));
     return;
   }
   if (kind !== "usd-rate") return;

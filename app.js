@@ -871,6 +871,54 @@ function importChoice(kind) {
   }
 }
 
+// 여행별로 따로 저장하는 localStorage 키 — 모두 {여행 id: 값} 꼴이다.
+const TRIP_SCOPED_KEYS = [
+  "xo-trip-emergency", "xo-trip-budget", "xo-trip-prep", "xo-trip-prep-items", "xo-trip-rates",
+];
+function removeTripLocalData(id) {
+  TRIP_SCOPED_KEYS.forEach(key => {
+    try {
+      const all = JSON.parse(localStorage.getItem(key));
+      if (!all || typeof all !== "object" || Array.isArray(all) || !Object.hasOwn(all, id)) return;
+      delete all[id];
+      localStorage.setItem(key, JSON.stringify(all));
+    } catch {}
+  });
+  // 일행별 짧은 링크는 "여행id + \0 + 일행" 형태의 키를 쓴다.
+  try {
+    const links = JSON.parse(localStorage.getItem(SHARE_LINKS_KEY));
+    if (links && typeof links === "object" && !Array.isArray(links)) {
+      const prefix = id + "\u0000";
+      let changed = false;
+      Object.keys(links).forEach(key => {
+        if (!key.startsWith(prefix)) return;
+        delete links[key];
+        changed = true;
+      });
+      if (changed) localStorage.setItem(SHARE_LINKS_KEY, JSON.stringify(links));
+    }
+  } catch {}
+  // 함께 편집 연결·동기화 상태도 여행 id 로 저장된다.
+  try {
+    const cloudStore = JSON.parse(localStorage.getItem("xo-trip-cloud"));
+    if (cloudStore && typeof cloudStore === "object" && !Array.isArray(cloudStore)) {
+      let changed = false;
+      ["links", "sync"].forEach(part => {
+        const values = cloudStore[part];
+        if (!values || typeof values !== "object" || Array.isArray(values) || !Object.hasOwn(values, id)) return;
+        delete values[id];
+        changed = true;
+      });
+      if (changed) localStorage.setItem("xo-trip-cloud", JSON.stringify(cloudStore));
+    }
+  } catch {}
+  // 덮어쓰기 전 되돌리기용 스냅샷.
+  try {
+    const undo = JSON.parse(localStorage.getItem(UNDO_KEY));
+    if (undo && undo.tripId === id) localStorage.removeItem(UNDO_KEY);
+  } catch {}
+}
+
 function deleteTrip(id) {
   const trip = trips().find(t => t.id === id);
   if (!trip) return;
@@ -889,6 +937,7 @@ function deleteTripConfirmed(id) {
   delete state.trips[id];
   ["items", "tickets", "done", "checklist", "wishlist", "duty"].forEach(key => delete state[key][id]);
   if (state.activeTripId === id) state.activeTripId = trips()[0]?.id || null;
+  removeTripLocalData(id);
   save();
   closeDialog();
   render();

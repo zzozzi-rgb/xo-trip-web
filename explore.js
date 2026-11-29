@@ -46,7 +46,7 @@ function exploreHero() {
 
 function exploreTripRow(trip, current) {
   return `<button type="button" class="trip-row explore ${current ? "current" : ""}" data-action="open-trip" data-id="${escape(trip.id)}">
-    <span class="trip-avatar">${escape(trip.title.slice(0, 1))}</span>
+    <span class="trip-avatar">${escape(tripInitial(trip))}</span>
     <span class="trip-meta"><strong>${escape(trip.title)}</strong><small>${escape(exploreTripMeta(trip))}</small></span>
     ${current ? `<span class="pill positive">보는 중</span>` : ""}
     ${icon("chevron_right", "trip-row-tail")}
