@@ -22,10 +22,8 @@
   });
 })();
 
+// 패스 탭은 항상 첫 칸 '패스'로 연다(테스트 피드백: 출발 전에 '준비'가 먼저 열려 헷갈렸다).
 function defaultPassSection(trip) {
-  const phase = model.tripPhase(trip);
-  if (phase === "BEFORE") return "prepare";
-  if (phase === "AFTER") return "info";
   return "pass";
 }
 
@@ -558,7 +556,7 @@ function prepareBody(trip, flights) {
 function archiveSpend(trip) {
   const duty = dutyOf(trip);
   const yen = duty.filter(d => d.currency === "JPY").reduce((s, d) => s + d.yen, 0);
-  const rate = xoRate(trip.id, trip.krwPerUnit > 0 ? trip.krwPerUnit : 1.0, tripCurrencyCode(trip));
+  const rate = xoRate(trip.id, trip.krwPerUnit > 0 ? trip.krwPerUnit : 0, tripCurrencyCode(trip));
   return { yen, krw: yen * rate };
 }
 
@@ -938,7 +936,7 @@ function rateTextOf(value) {
 }
 function rateCardSection(trip) {
   const unit = trip.currencyUnit || "엔";
-  const fallback = trip.krwPerUnit > 0 ? trip.krwPerUnit : 1.0;
+  const fallback = trip.krwPerUnit > 0 ? trip.krwPerUnit : 0;
   const rate = xoRate(trip.id, fallback, tripCurrencyCode(trip));
   const rateText = rateTextOf(rate);
   if (typeof refreshFx === "function") refreshFx();
@@ -963,7 +961,7 @@ globalThis.xoRateCalc = function () {
   const trip = activeTrip();
   if (!trip) return;
   const unit = trip.currencyUnit || "엔";
-  const fallback = trip.krwPerUnit > 0 ? trip.krwPerUnit : 1.0;
+  const fallback = trip.krwPerUnit > 0 ? trip.krwPerUnit : 0;
   const rate = xoRate(trip.id, fallback, tripCurrencyCode(trip));
   const amount = Number($("#rate-amount")?.value) || 0;
   const wonEl = $("#rate-won");
@@ -978,7 +976,7 @@ globalThis.xoRateSave = function () {
   if (!trip) return;
   const v = Number($("#rate-value")?.value) || 0;
   const unit = trip.currencyUnit || "엔";
-  const fallback = trip.krwPerUnit > 0 ? trip.krwPerUnit : 1.0;
+  const fallback = trip.krwPerUnit > 0 ? trip.krwPerUnit : 0;
   if (v > 0) xoSetRate(trip.id, v);
   const rate = v > 0 ? v : xoRate(trip.id, fallback, tripCurrencyCode(trip));
   xoRateHints(unit, rate);

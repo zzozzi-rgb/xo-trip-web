@@ -125,7 +125,8 @@ const aiWizard = (() => {
   }
 
   function formHtml() {
-    return `<div class="ai-summary"></div>
+    return `<p class="ai-handoff ai-handoff--top">조건을 고르면 요청 문구를 만들어 ChatGPT 같은 AI로 넘겨요. 일정은 그 AI가 짜고, 받은 답을 붙여넣으면 이 앱에 들어와요.</p>
+      <div class="ai-summary"></div>
       ${section(0, `${field("place", "어디로", { placeholder: "도쿄, 요코하마", required: true, error: "place" })}
         <p class="ai-error" id="ai-error-place" role="alert" hidden></p>
         <fieldset class="ai-question"><legend>언제 <small>필수</small></legend>
@@ -243,6 +244,7 @@ const aiWizard = (() => {
     footer.innerHTML = `<details class="ai-target"><summary>사용할 AI · ${target.label}${icon("chevron_down")}</summary>
       <div class="ai-target-list">${AI_TARGETS.map(t => `<button type="button" data-ai="target" data-key="${t.key}" aria-pressed="${t.key === target.key}">
         ${t.label}${t.key === target.key ? icon("check") : ""}</button>`).join("")}</div></details>
+      <p class="ai-handoff">입력한 조건으로 요청 문구를 만들어 ${escape(target.label)}에서 일정을 받아 와요. 받은 답을 붙여넣으면 앱에 들어와요.</p>
       ${button("send", target.url ? `${target.label}로 보내기` : "프롬프트 복사하기", "ai-primary", target.url ? "open_in_new" : "content_copy")}`;
   }
 

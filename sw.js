@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE = "xo-trip-paper-v17";
+const CACHE = "xo-trip-paper-v18";
 const FILES = ["./", "index.html", "app.js", "ai-wizard.js", "explore.js", "schedule.js", "shopping.js", "pass.js", "phrases.js", "phrase.js", "trip-model.js", "cloud.js", "cloud-ui.js", "auth.html", "trips.js", "help.js", "style.css", "manifest.webmanifest", "icon.png"];
 const paths = new Set(FILES.map(file => new URL(file, self.registration.scope).pathname));
 

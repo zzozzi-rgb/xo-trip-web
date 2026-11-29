@@ -5,7 +5,7 @@ const STORAGE_KEY = "xo-trip-web-v2";
 const UNDO_KEY = "xo-trip-undo";
 const AI_TARGET_KEY = "xo-trip-ai-target";
 const PAGES = ["explore", "schedule", "shopping", "passes"];
-const STORE_SUGGESTIONS = ["돈키호테", "빔즈", "신주쿠 카메라샵", "마츠모토키요시", "편의점"];
+const STORE_SUGGESTIONS = ["편의점", "드럭스토어", "면세점", "백화점", "공항"];
 
 // ---- 웹 링크 공유 · 백업 (data/TripWebLink.kt) ----------------------------
 const SUPABASE_URL = "https://amwtfuzgovugwjgksevu.supabase.co";
@@ -359,9 +359,14 @@ function navigate(name) {
 }
 
 function updateNav(name) {
+  const noTrip = !activeTrip();
   document.querySelectorAll(".bottomnav a").forEach(a => {
     if (a.getAttribute("href") === "#" + name) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
+    // 여행이 없으면 일정·쇼핑·패스는 흐리게 — 눌러도 '먼저 여행을 만들어 주세요' 안내만 나온다.
+    const needsTrip = a.getAttribute("href") !== "#explore";
+    a.classList.toggle("nav-needs-trip", noTrip && needsTrip);
+    if (noTrip && needsTrip) a.setAttribute("aria-disabled", "true"); else a.removeAttribute("aria-disabled");
   });
 }
 function updateTopbar(name, trip) {
@@ -379,8 +384,16 @@ function updateTopbar(name, trip) {
 function render() {
   let name = route();
   const trip = activeTrip();
-  if (!trip && name !== "explore") name = "explore";
+  if (!trip && name !== "explore") {
+    name = "explore";
+    if (location.hash && location.hash !== "#explore") {
+      toast("먼저 여행을 만들어 주세요. AI에게 맡기기나 직접 만들기로 시작할 수 있어요.");
+      history.replaceState(null, "", "#explore");
+    }
+  }
   if (name !== "schedule") $("#ai-success")?.remove();
+  // 환율은 어느 탭에서든 미리 받아 둔다(1시간 캐시, 실패하면 30초 뒤 다시).
+  if (trip && typeof refreshFx === "function") refreshFx();
   updateNav(name);
   updateTopbar(name, trip);
   let html;
@@ -1040,7 +1053,7 @@ function buildBackup(trip) {
   const doneIds = Array.from(doneSet(trip));
   const chkMap = checklistMap(trip);
   const checked = doneIds.concat(Object.keys(chkMap).filter(k => chkMap[k]));
-  const rate = typeof xoRate === "function" ? xoRate(trip.id, trip.krwPerUnit > 0 ? trip.krwPerUnit : 1.0) : (trip.krwPerUnit || 0);
+  const rate = typeof xoRate === "function" ? xoRate(trip.id, trip.krwPerUnit > 0 ? trip.krwPerUnit : 0) : (trip.krwPerUnit || 0);
   const usdKrw = typeof xoUsdKrw === "function" ? xoUsdKrw(trip.id) : 1380;
   return {
     schema: "xo-trip-backup/1",

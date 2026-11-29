@@ -13,7 +13,7 @@ globalThis.XO_PHRASES = (() => {
   const SITUATION_LABELS = {
     restaurant: "식당 · 이자카야 · 카페",
     shop: "카메라 · 빈티지 · 쇼핑",
-    stay: "호텔 · 짐 · 야마토",
+    stay: "호텔 · 짐",
     move: "택시 · 이동",
     basic: "어디서나",
     emergency: "긴급 · 도움",
@@ -72,11 +72,10 @@ globalThis.XO_PHRASES = (() => {
     card("체크인", "チェックインをお願いします。", "쳇쿠인오 오네가이시마스", "체크인 부탁합니다"),
     card("체크인 전 짐", "チェックイン前に荷物を預かってもらえますか？", "쳇쿠인 마에니 니모쓰오 아즈캇테 모라에마스카", "체크인 전에 짐 맡길 수 있나요?"),
     card("체크아웃 후 짐", "チェックアウト後、荷物を預かってもらえますか？", "쳇쿠아우토 고, 니모쓰오 아즈캇테 모라에마스카", "체크아웃 후 짐 맡길 수 있나요?"),
-    card("냉장 보관", "薬なので、冷蔵庫で保管してもらえますか？", "쿠스리 나노데, 레-조-코데 호칸시테 모라에마스카", "약이라서 냉장 보관 부탁해도 될까요?"),
-    card("야마토 수령", "ヤマト運輸の荷物を受け取りに来ました。", "야마토 운슈-노 니모쓰오 우케토리니 키마시타", "야마토 운수 짐을 받으러 왔습니다"),
+    card("냉장 보관", "冷蔵庫で保管してもらえますか？", "레-조-코데 호칸시테 모라에마스카", "냉장 보관해 주실 수 있나요?"),
+    card("택배 수령", "荷物を受け取りに来ました。", "니모쓰오 우케토리니 키마시타", "짐을 받으러 왔어요"),
     card("여권", "パスポートはこちらです。", "파스포-토와 코치라데스", "여권 여기 있습니다"),
-    card("수령 번호", "番号は132032です。", "방고-와 이치산니-제로산니 데스", "번호는 132032입니다 (수령 코드)"),
-    card("착불", "着払いで払います。", "챠쿠바라이데 하라이마스", "착불로 결제하겠습니다"),
+    card("예약 번호", "予約番号はこちらです。", "요야쿠 방고-와 코치라데스", "예약 번호는 이거예요 (화면을 함께 보여 주세요)"),
     card("조식 시간", "朝食は何時からですか？", "쵸-쇼쿠와 난지카라데스카", "조식은 몇 시부터인가요?"),
     card("와이파이", "客室のWi-Fiパスワードを教えてください。", "캬쿠시쓰노 와이파이 파스와-도오 오시에테 쿠다사이", "객실 와이파이 비밀번호 알려 주세요"),
   ];
@@ -84,11 +83,11 @@ globalThis.XO_PHRASES = (() => {
   const jaMove = [
     card("이 주소로", "この住所までお願いします。", "코노 주-쇼마데 오네가이시마스", "이 주소까지 가 주세요"),
     card("이 지도로", "この地図の場所までお願いします。", "코노 지즈노 바쇼마데 오네가이시마스", "이 지도에 나온 곳까지 가 주세요"),
-    card("하네다 T3", "羽田空港第3ターミナルまでお願いします。", "하네다 쿠-코- 다이산 타-미나루마데 오네가이시마스", "하네다 공항 제3터미널로 가 주세요"),
+    card("공항까지", "空港までお願いします。", "쿠-코-마데 오네가이시마스", "공항까지 가 주세요"),
     card("여기서 내려주세요", "ここで降ろしてください。", "코코데 오로시테 쿠다사이", "여기서 내려 주세요"),
     card("카드 결제", "カードで払えますか？", "카-도데 하라에마스카", "카드로 결제되나요?"),
     card("몇 분?", "この住所まで何分くらいですか？", "코노 주-쇼마데 난푼 쿠라이데스카", "이 주소까지 몇 분쯤 걸리나요?"),
-    card("신주쿠역", "新宿駅まで行きたいです。", "신주쿠에키마데 이키타이데스", "신주쿠역까지 가고 싶어요"),
+    card("가까운 역", "一番近い駅はどこですか？", "이치방 치카이 에키와 도코데스카", "가장 가까운 역이 어디예요?"),
   ];
 
   const jaBasic = [
@@ -278,9 +277,9 @@ globalThis.XO_PHRASES = (() => {
 
   // ---- 상황 → 문장 그룹 매핑 (JapanesePhrases.kt situationsFor) ------------
 
-  const STAY_WORDS = ["야마토", "마운자로", "호텔", "체크인", "체크아웃", "짐", "벨데스크", "수령", "숙소"];
+  const STAY_WORDS = ["호텔", "체크인", "체크아웃", "짐", "벨데스크", "수령", "숙소"];
   const SHOP_WORDS = ["쇼핑", "돈키호테", "빈티지", "카메라", "마트", "드럭", "상점가", "쿠폰"];
-  const MOVE_WORDS = ["택시", "공항", "이동", "출발", "복귀", "하네다", "김포"];
+  const MOVE_WORDS = ["택시", "공항", "이동", "출발", "복귀"];
   const EMERGENCY_WORDS = ["병원", "약국", "응급", "구급", "진료", "의원", "아프", "분실"];
   const MEAL_WORDS = ["저녁", "점심", "아침", "카페", "이자카야", "라멘", "초밥", "스시", "덮밥", "장어", "돈카츠", "소바", "텐푸라", "커피"];
 
@@ -337,7 +336,50 @@ globalThis.XO_PHRASES = (() => {
     return out.concat(cards(pack, "basic", name));
   }
 
+  // ---- 이 여행 장소 카드 (일정에서 자동으로, 저장하지 않음) -------------------
+  // 장소가 적힌 일정이 3개 이상일 때만 만든다. 큰 글씨는 지도 검색어(현지어 이름·주소) 그대로.
+  const PLACE_TEMPLATES = {
+    ja: { go: q => q + "までお願いします。", goRead: "…마데 오네가이시마스",
+          checkin: q => "チェックインをお願いします。\n" + q, checkinRead: "쳇쿠인오 오네가이시마스",
+          booked: q => "予約しています。\n" + q, bookedRead: "요야쿠 시테이마스" },
+    en: { go: q => "Please take me to\n" + q, goRead: "플리즈 테이크 미 투 …",
+          checkin: q => "I'd like to check in.\n" + q, checkinRead: "아이드 라이크 투 체크인",
+          booked: q => "I have a reservation.\n" + q, bookedRead: "아이 해브 어 레저베이션" },
+    th: { go: q => "ไปที่ " + q + " ครับ/ค่ะ", goRead: "빠이 티 … 크랍/카",
+          checkin: q => "ขอเช็คอินครับ/ค่ะ\n" + q, checkinRead: "커 첵인 크랍/카",
+          booked: q => "จองไว้แล้วครับ/ค่ะ\n" + q, bookedRead: "쩡 와이 래우 크랍/카" },
+    fr: { go: q => "Pouvez-vous m'emmener à\n" + q + " ?", goRead: "푸베 부 망므네 아 …",
+          checkin: q => "Je voudrais faire le check-in.\n" + q, checkinRead: "주 부드레 페르 르 체크인",
+          booked: q => "J'ai une réservation.\n" + q, bookedRead: "제 윈 레제르바시옹" },
+  };
+  const STAY_HINTS = ["호텔", "숙소", "체크인", "료칸", "게스트하우스", "에어비앤비", "리조트", "hotel", "stay"];
+  const MEAL_CATS = ["MEAL", "DRINK", "COFFEE", "JAZZ"];
+
+  function tripPlaceCards(items, code) {
+    const list = (items || []).filter(i => i && String(i.mapQuery || "").trim());
+    if (list.length < 3) return [];
+    const t = PLACE_TEMPLATES[String(code || "").toLowerCase()] || PLACE_TEMPLATES.en;
+    const out = [];
+    const seen = new Set();
+    for (const item of list) {
+      if (out.length >= 20) break;
+      const q = String(item.mapQuery).trim();
+      if (seen.has(q)) continue;
+      seen.add(q);
+      const title = String(item.title || q).trim();
+      const text = (title + " " + (item.memo || "") + " " + (item.status || "")).toLowerCase();
+      if (STAY_HINTS.some(w => text.includes(w.toLowerCase()))) {
+        out.push(card(title + " · 체크인", t.checkin(q), t.checkinRead, title + "에 체크인할게요"));
+      } else if (MEAL_CATS.includes(item.cat) && text.includes("예약")) {
+        out.push(card(title + " · 예약", t.booked(q), t.bookedRead, title + " 예약했어요"));
+      }
+      out.push(card(title, t.go(q), t.goRead, title + "까지 가 주세요"));
+    }
+    return out.slice(0, 20);
+  }
+
   return {
+    tripPlaceCards,
     packs,
     of,
     has,

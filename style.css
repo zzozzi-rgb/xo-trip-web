@@ -1782,3 +1782,9 @@ html:has(.ai-wizard[open], .ai-sheet[open]) { overflow: hidden; }
 .ai-login-hint { margin: 6px 0 2px; }
 .welcome-login .text-button { background: transparent !important; border: 0 !important; box-shadow: none !important; }
 .phrase-voice { display: flex; justify-content: center; margin-top: 12px; text-decoration: none; }
+
+/* 여행이 없을 때 일정·쇼핑·패스 탭은 흐리게(눌러도 '먼저 여행을 만들어 주세요' 안내). */
+.bottomnav a.nav-needs-trip { opacity: .38; }
+/* AI 마법사: 외부 AI로 넘어간다는 한 줄 안내 */
+.ai-handoff { margin: 0 0 8px; color: var(--on-surface-variant); font-size: 12.5px; line-height: 18px; }
+.ai-handoff--top { margin: 4px 0 14px; padding: 10px 12px; border-radius: 12px; background: var(--surface-container, rgba(0,0,0,.04)); }

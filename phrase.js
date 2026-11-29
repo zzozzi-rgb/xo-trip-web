@@ -211,6 +211,13 @@ function renderPhraseSheet(trip, pack) {
     tripCards.forEach(c => parts.push(phraseRowHtml(c, false)));
   }
 
+  // 일정이 어느 정도 채워지면 장소 카드가 자동으로 생긴다(택시 기사에게 보여 주기 좋게).
+  const placeCards = P.tripPlaceCards ? P.tripPlaceCards(itemsOf(trip), pack.code) : [];
+  if (placeCards.length && !focus.length) {
+    parts.push(phraseSection("이 여행 장소", placeCards.length + "곳 · 일정에서 자동으로 만들었어요"));
+    placeCards.forEach(c => parts.push(phraseRowHtml(c, false)));
+  }
+
   if (!focus.length) {
     P.situationOrder().forEach(s => {
       if (!(pack.groups[s] || []).length) return;

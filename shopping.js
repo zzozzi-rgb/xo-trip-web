@@ -32,6 +32,13 @@ function tripCurrencyCode(trip) {
   const code = String(trip.currency || "").trim().toUpperCase();
   return code || UNIT_TO_CODE[String(trip.currencyUnit || "").trim()] || "";
 }
+// 자동 환율을 못 받았을 때 쓰는 통화별 기준값(원 per 1 단위). 쇼핑·패스가 같은 값을 쓴다.
+const FX_BASELINE = { JPY: 9, USD: 1380, EUR: 1500, GBP: 1750, CNY: 190, TWD: 43, HKD: 177, THB: 40,
+  VND: 0.055, PHP: 24, MYR: 300, SGD: 1030, IDR: 0.085, AUD: 900, CAD: 1000, CHF: 1550, KRW: 1 };
+function baselineRate(currency, tripFallback) {
+  if (tripFallback > 0) return tripFallback;
+  return FX_BASELINE[String(currency || "").toUpperCase()] || 1;
+}
 function xoRate(tripId, fallback, currency) {
   const manual = manualRateOf(tripId);
   if (manual != null) return manual;
@@ -40,7 +47,7 @@ function xoRate(tripId, fallback, currency) {
     if (t && t.id === tripId) currency = tripCurrencyCode(t);
   }
   const auto = fxKrwPer(currency);
-  return auto != null ? auto : fallback;
+  return auto != null ? auto : baselineRate(currency, fallback);
 }
 function xoSetRate(tripId, value) {
   if (!(value > 0)) return;
@@ -92,10 +99,13 @@ function fxTimeLabel(ms) {
   if (!Number.isFinite(d.getTime()) || !ms) return "";
   return (d.getMonth() + 1) + "/" + d.getDate() + " " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
 }
+// 받은 값은 1시간 동안 쓰고, 실패(또는 화면을 닫아 끊긴 시도)는 30초 뒤에 다시 시도한다.
+const FX_RETRY = 30 * 1000;
 function refreshFx(force = false) {
   const now = Date.now();
-  const last = Math.max(fxAttemptAt(), (readFxCache() || {}).fetchedAt || 0);
-  if (!force && now - last < FX_TTL) return Promise.resolve();
+  const fetchedAt = (readFxCache() || {}).fetchedAt || 0;
+  if (!force && now - fetchedAt < FX_TTL) return Promise.resolve();
+  if (!force && now - fxAttemptAt() < FX_RETRY) return Promise.resolve();
   if (fxLoading) return fxLoading;
   markFxAttempt();
   fxLoading = fetch(FX_ENDPOINT, { cache: "no-store" })
@@ -118,7 +128,11 @@ function refreshFx(force = false) {
       const cache = readFxCache();
       if (cache) { cache.failedAt = Date.now(); writeFxCache(cache); }
     })
-    .finally(() => { fxLoading = null; });
+    .finally(() => {
+      fxLoading = null;
+      // '불러오는 중'이던 화면을 실패 안내(기준값)로 바꿔 준다.
+      if (typeof route === "function" && (route() === "shopping" || route() === "passes")) render();
+    });
   return fxLoading;
 }
 
@@ -126,7 +140,10 @@ function fxStatus(trip) {
   const manual = manualRateOf(trip.id) != null || manualUsdOf(trip.id) != null;
   if (manual) return { manual: true, sub: "직접 입력한 값 · 자동 환율을 쓰지 않아요" };
   const cache = readFxCache();
-  if (!cache || !cache.rates) return { manual: false, sub: "환율을 불러오지 못했어요" };
+  if (!cache || !cache.rates) {
+    if (fxLoading) return { manual: false, sub: "환율 불러오는 중…" };
+    return { manual: false, sub: "환율을 불러오지 못했어요 · 기준값으로 계산 중(실제와 다를 수 있어요)" };
+  }
   const label = fxTimeLabel(cache.updatedAt || cache.fetchedAt);
   if (cache.failedAt && cache.failedAt > (cache.fetchedAt || 0)) {
     return { manual: false, sub: "오프라인 · " + label + " 값" };
@@ -194,7 +211,7 @@ function spendDashboard(trip, duty) {
   const refundedCount = local.filter(d => d.refunded && model.isTaxFree(d.yen, d.currency)).length;
   const taxFreeCount = local.filter(d => model.isTaxFree(d.yen, d.currency)).length;
   const rule = model.taxFreeRule(trip.currency || "JPY");
-  const yenKrw = xoRate(trip.id, trip.krwPerUnit > 0 ? trip.krwPerUnit : 9.0, tripCurrencyCode(trip));
+  const yenKrw = xoRate(trip.id, trip.krwPerUnit > 0 ? trip.krwPerUnit : 0, tripCurrencyCode(trip));
   const totalKrw = totalLocal * yenKrw;
   const usdKrw = xoUsdKrw(trip.id);
   const fx = fxStatus(trip);
@@ -349,7 +366,7 @@ function openWishEditor(w) {
 function purchasePreviewText(paid) {
   const trip = activeTrip();
   if (!(paid > 0)) return "";
-  const yenKrw = xoRate(trip.id, trip.krwPerUnit > 0 ? trip.krwPerUnit : 9.0);
+  const yenKrw = xoRate(trip.id, trip.krwPerUnit > 0 ? trip.krwPerUnit : 0);
   const rule = model.taxFreeRule(trip.currency || "JPY");
   const taxFree = paid >= rule.minimum && rule.percent > 0;
   return "= " + wonLabel(paid * yenKrw) + (taxFree ? " · 면세 (환급 " + moneySign(Math.floor(paid * rule.percent / 100), trip) + ")" : "");
