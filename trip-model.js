@@ -675,6 +675,8 @@ globalThis.XO_MODEL = (() => {
     let hasLunch = false;
     const next = items.map(item => {
       if (item.day !== day) return item;
+      // 시간이 '-'인 일정(언제든 들를 곳)은 시간을 매기지 않고, 앞뒤 계산에도 끼지 않는다.
+      if (String(item.time || "").trim() === "-") return item;
       const own = parseTime(item.time);
       const fixed = item.isFixedTime ? own : null;
       // 좌표가 둘 다 있으면 거리로 어림한 이동 시간, 없으면 예전처럼 앞 일정 뒤 여유 시간(둘을 더하지 않는다).

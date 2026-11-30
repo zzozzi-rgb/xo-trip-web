@@ -1042,7 +1042,15 @@ function suggestedTime(dayIndex) {
   if (!last) return "09:00";
   const start = model.parseTime(last.time);
   if (start == null) return "09:00";
-  return model.formatTime(start + (last.durationMinutes || model.itemDefaultDuration(last)) + model.bufferAfter(last.cat));
+  const gap = (last.durationMinutes || model.itemDefaultDuration(last)) + model.bufferAfter(last.cat);
+  // 심야(00:00–04:59)에 시작하는 일정은 자정을 넘겨도 그대로 감는다.
+  if (start < 300) return model.formatTime(start + gap);
+  // 자정을 넘기면 23:30과 마지막 일정의 시작 시각 중 늦은 쪽으로 멈춘다.
+  if (start + gap >= 24 * 60) {
+    const clamped = Math.max(23 * 60 + 30, start);
+    return model.formatTime(clamped);
+  }
+  return model.formatTime(start + gap);
 }
 
 function openItemEditor(item) {
