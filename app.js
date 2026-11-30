@@ -172,6 +172,7 @@ function normalizeState(raw) {
     done: obj(raw.done),
     checklist: obj(raw.checklist),
     wishlist: obj(raw.wishlist),
+    shopSeen: obj(raw.shopSeen),
     duty: obj(raw.duty),
     mates: arr(raw.mates).filter(m => typeof m === "string" && m.trim()),
   };
@@ -204,7 +205,7 @@ function mergeStoredTrips() {
   for (const id of Object.keys(stored.trips)) {
     if (Object.hasOwn(state.trips, id) || deletedTripIds.has(id)) continue;
     state.trips[id] = stored.trips[id];
-    for (const key of ["items", "tickets", "done", "checklist", "wishlist", "duty"]) {
+    for (const key of ["items", "tickets", "done", "checklist", "wishlist", "shopSeen", "duty"]) {
       if (!Object.hasOwn(state[key], id) && Object.hasOwn(stored[key], id)) state[key][id] = stored[key][id];
     }
   }
@@ -240,6 +241,25 @@ function activeTrip() {
 function itemsOf(trip) { return Object.hasOwn(state.items, trip.id) ? arr(state.items[trip.id]) : arr(trip.items); }
 function ticketsOf(trip) { return Object.hasOwn(state.tickets, trip.id) ? arr(state.tickets[trip.id]) : arr(trip.tickets); }
 function wishOf(trip) { return arr(state.wishlist[trip.id]).map(model.normalizeWish); }
+// AI 에게 보내는 JSON 에는 메모에서 옮긴 "살 것 —" 목록을 다시 붙인다 (_export-spec.md).
+// 원본 일정은 바꾸지 않고, 목록이 붙는 항목만 복사한다.
+function withMemoGoods(trip, items) {
+  const wishes = wishOf(trip);
+  return arr(items).map((item, index) => {
+    if (!item) return item;
+    const itemId = item.id || ("item" + index);
+    const goods = wishes.filter(w => w && String(w.id || "").startsWith("wish_s_" + itemId + "_"));
+    if (!goods.length) return item;
+    const listed = goods.map(w => {
+      let line = String(w.name || "");
+      if (Number(w.yen) > 0) line += " " + Number(w.yen) + "엔";
+      if (w.purchased) line += "(삼)";
+      return line;
+    }).join(" / ");
+    const memo = String(item.memo || "").trim();
+    return { ...item, memo: "살 것 — " + listed + (memo ? ". " + memo : ".") };
+  });
+}
 function dutyOf(trip) { return arr(state.duty[trip.id]).map(model.normalizeDuty); }
 function doneSet(trip) { return new Set(arr(state.done[trip.id])); }
 function checklistMap(trip) { return obj(state.checklist[trip.id]); }
@@ -247,6 +267,69 @@ function setItems(trip, items) {
   state.items[trip.id] = items;
   save();
   globalThis.XO_CLOUD_UI?.onItemsSaved(trip, items);
+}
+
+// 일정에서 뽑은 살 것 후보를 버튼 없이 자동으로 담는다.
+// 한 번 담은 후보 id 는 shopSeen 에 남겨, 지운 품목이 다시 들어오지 않게 한다.
+// 메모의 "살 것 — …" 목록은 담은 뒤 메모에서 지운다(다시 담기지 않게).
+function syncWishFromSchedule(trip) {
+  if (!trip) return;
+  let candidates = [];
+  try { candidates = arr(shopCandidates(trip)); } catch { return; }
+  if (!candidates.length) return;
+  const items = itemsOf(trip);
+  const seen = arr(state.shopSeen[trip.id]);
+  const known = new Set(seen);
+  const nextSeen = [...seen];
+  const list = wishOf(trip);
+  const have = new Set(list.map(w => w.id));
+  const added = [];
+  const remember = id => { if (!known.has(id)) { known.add(id); nextSeen.push(id); } };
+  const add = c => {
+    if (!c || !c.id) return;
+    // 한 번 담았던 후보는 사용자가 지웠어도 다시 넣지 않는다.
+    if (known.has(c.id) || have.has(c.id)) { remember(c.id); return; }
+    // 예전 순번 id(wish_s_<id>_<n>)로 이미 들어와 있는 같은 품목은 또 넣지 않는다.
+    const legacy = list.some(w => w && w.name === c.name && String(w.shop || "") === String(c.shop || "")
+      && String(w.id || "").startsWith("wish_s_" + c.itemId + "_"));
+    if (legacy) { remember(c.id); return; }
+    have.add(c.id);
+    remember(c.id);
+    added.push({ id: c.id, name: c.name, yen: c.yen, shop: c.shop, purchased: false, paidYen: 0 });
+  };
+
+  const byItem = new Map();
+  candidates.forEach(c => {
+    if (!c || !c.id) return;
+    const key = String(c.itemId || "");
+    if (!byItem.has(key)) byItem.set(key, []);
+    byItem.get(key).push(c);
+  });
+
+  let itemsChanged = false;
+  const nextItems = items.map((item, index) => {
+    if (!item) return item;
+    const itemId = item.id || ("item" + index);
+    const memo = String(item.memo || "");
+    const memoList = memoGoods(memo);
+    const mine = byItem.get(String(itemId)) || [];
+    // 1. 메모 목록 후보 — seen 에 없는 것만 담는다.
+    if (memoList.length) mine.filter(c => c.fromMemo).forEach(add);
+    // 3. 제목 규칙 후보는 이 항목으로 담긴 id 가 하나도 없을 때만 (메모를 지운 뒤 엉뚱한 품목 방지).
+    else if (!nextSeen.some(id => String(id).startsWith("wish_s_" + itemId + "_"))) mine.filter(c => !c.fromMemo).forEach(add);
+    // 2. 메모 목록이 있었으면 지운 메모로 일정을 고친다.
+    if (memoList.length) {
+      const stripped = stripMemoGoods(memo);
+      if (stripped !== memo) { itemsChanged = true; return { ...item, memo: stripped }; }
+    }
+    return item;
+  });
+
+  const seenChanged = nextSeen.length !== seen.length;
+  state.shopSeen[trip.id] = nextSeen;
+  if (added.length) state.wishlist[trip.id] = [...list, ...added];
+  if (itemsChanged) setItems(trip, nextItems);
+  else if (added.length || seenChanged) save();
 }
 
 function catLabel(trip, key) {
@@ -428,8 +511,10 @@ function updateTopbar(name, trip) {
 }
 
 function render() {
-  let name = route();
   const trip = activeTrip();
+  // 일정이 바뀌면 다음 render 때 살 것 후보가 자동으로 따라온다.
+  if (trip) syncWishFromSchedule(trip);
+  let name = route();
   if (!trip && name !== "explore") {
     name = "explore";
     if (location.hash && location.hash !== "#explore") {
@@ -812,7 +897,7 @@ function selectTrip(id) {
 function saveTripObject(id, rawObj, { clearAll = true, quiet = false } = {}) {
   const previous = state;
   state = { ...previous, activeTripId: id, trips: { ...previous.trips, [id]: rawObj } };
-  const keys = clearAll ? ["items", "tickets", "done", "checklist", "wishlist", "duty"] : ["items"];
+  const keys = clearAll ? ["items", "tickets", "done", "checklist", "wishlist", "shopSeen", "duty"] : ["items"];
   for (const key of keys) {
     if (!Object.hasOwn(previous[key], id)) continue;
     state[key] = { ...previous[key] };
@@ -945,7 +1030,7 @@ function deleteTripConfirmed(id) {
   if (!trip) return;
   deletedTripIds.add(id);
   delete state.trips[id];
-  ["items", "tickets", "done", "checklist", "wishlist", "duty"].forEach(key => delete state[key][id]);
+  ["items", "tickets", "done", "checklist", "wishlist", "shopSeen", "duty"].forEach(key => delete state[key][id]);
   if (state.activeTripId === id) state.activeTripId = trips()[0]?.id || null;
   removeTripLocalData(id);
   save();
@@ -959,7 +1044,7 @@ function deleteTripConfirmed(id) {
 function exportTrip() {
   const trip = activeTrip();
   if (!trip) return;
-  download(`${trip.id}.json`, JSON.stringify(model.exportTrip(trip, itemsOf(trip), ticketsOf(trip)), null, 2));
+  download(`${trip.id}.json`, JSON.stringify(model.exportTrip(trip, withMemoGoods(trip, itemsOf(trip)), ticketsOf(trip)), null, 2));
 }
 
 // ---- 웹 링크 공유 (TripWebLink.kt) -----------------------------------------
@@ -1504,7 +1589,7 @@ function setAiTarget(key) {
 
 function currentJsonText() {
   const trip = activeTrip();
-  return JSON.stringify(model.exportTrip(trip, itemsOf(trip), ticketsOf(trip)), null, 2);
+  return JSON.stringify(model.exportTrip(trip, withMemoGoods(trip, itemsOf(trip)), ticketsOf(trip)), null, 2);
 }
 
 function sendToAi(text, what) {
@@ -1777,6 +1862,14 @@ document.addEventListener("click", async event => {
     case "checklist": toggleChecklist(btn.dataset.key); break;
     case "spot-filter": spotFilter = Number(btn.dataset.index); render(); break;
     case "shop-tab": shopTab = btn.dataset.tab; render(); break;
+    case "detail-open-shop": {
+      shopTab = "wish";
+      shopFilter = btn.dataset.store || "";
+      if (trip) shopFilterTripId = trip.id;
+      closeSheet({ skipHistoryBack: true });
+      navigate("shopping");
+      break;
+    }
     case "wish-new": openWishEditor(null); break;
     case "wish-edit": { const w = trip ? wishOf(trip).find(x => x.id === btn.dataset.id) : null; if (w) openWishEditor(w); break; }
     case "wish-buy": { const w = trip ? wishOf(trip).find(x => x.id === btn.dataset.id) : null; if (w) openPurchase(w); break; }

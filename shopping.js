@@ -405,6 +405,173 @@ function spendDashboard(trip, duty) {
   </section>`;
 }
 
+// ---- 일정 → 살 것 후보 -----------------------------------------------------
+
+// 일정 항목에서 쇼핑 후보를 뽑는 규칙 (_shop-extract-spec.md).
+const SHOP_IMPORT_CATS = ["CAMERA", "CLOTHES", "SHOP", "SHOPPING"];
+const SHOP_TITLE_WORDS = /쇼핑|구입|구매|기념품|선물|면세점|살 것/;
+const SHOP_MEMO_WORDS = /쇼핑 예산|구입비|살 것/;
+const SHOP_GOODS_REJECT = /\d+\/\d+|[~〜]|시간|마감|없음|다른 날|영업/;
+
+// 메모의 "살 것 — …" 목록 (_shop-memo-spec.md).
+const SHOP_MEMO_HEAD = /살\s*것\s*[—:\-]?\s*/;
+const SHOP_MEMO_PRICE = /\s*(?:약\s*)?([\d,]+)(\s*~\s*[\d,]+)?\s*엔(대)?$/;
+
+// 품목 이름: 괄호 묶음 삭제 후 공백 여러 개를 한 칸으로.
+function shopItemName(text) {
+  return String(text || "")
+    .replace(/\([^)]*\)/g, "").replace(/（[^）]*）/g, "")
+    .replace(/\s+/g, " ").trim();
+}
+
+// 메모에서 살 것 목록을 꺼낸다 → [{name, yen}].
+function memoGoods(memo) {
+  const text = String(memo || "");
+  const head = SHOP_MEMO_HEAD.exec(text);
+  if (!head) return [];
+  let rest = text.slice(head.index + head[0].length);
+  rest = rest.replace(/\([^)]*\)/g, "").replace(/（[^）]*）/g, "");
+  // 끝 자르기: 첫 "제외" 또는 ". " 또는 문자열 끝.
+  const stops = [rest.indexOf("제외"), rest.indexOf(". ")].filter(i => i >= 0);
+  if (stops.length) rest = rest.slice(0, Math.min(...stops));
+  const out = [];
+  // " / " 만 쪼갠다 ("위스키/우디향" 처럼 공백 없는 슬래시는 그대로).
+  rest.split(" / ").forEach(chunk => {
+    let body = chunk;
+    const colon = body.search(/[:：]/);
+    if (colon >= 0 && body.slice(0, colon).trim().length <= 12) body = body.slice(colon + 1);
+    body.split("·").forEach(piece => {
+      let name = piece.trim();
+      let yen = 0;
+      const price = name.match(SHOP_MEMO_PRICE);
+      if (price) {
+        name = name.slice(0, price.index);
+        // 범위(~)나 "엔대"는 가격을 모르는 것으로 본다.
+        if (!price[2] && !price[3]) yen = Number(price[1].replace(/,/g, "")) || 0;
+      }
+      name = shopItemName(name);
+      if (name) out.push({ name, yen });
+    });
+  });
+  return out;
+}
+
+// 메모에서 살 것 목록만 지운다. 파싱(memoGoods)과 같은 범위 — "제외" 문장은 남긴다.
+function stripMemoGoods(memo) {
+  const text = String(memo || "");
+  if (!memoGoods(text).length) return memo;
+  const head = SHOP_MEMO_HEAD.exec(text);
+  if (!head) return memo;
+  const rest = text.slice(head.index + head[0].length);
+  let end = rest.length;
+  let depth = 0;
+  for (let i = 0; i < rest.length; i += 1) {
+    const ch = rest[i];
+    if (ch === "(" || ch === "（") depth += 1;
+    else if (ch === ")" || ch === "）") { if (depth > 0) depth -= 1; }
+    else if (depth === 0) {
+      if (rest.startsWith("제외", i)) { end = i; break; }
+      if (ch === "." && i + 1 < rest.length && /\s/.test(rest[i + 1])) {
+        end = i + 1;
+        while (end < rest.length && /\s/.test(rest[end])) end += 1;
+        break;
+      }
+    }
+  }
+  const before = text.slice(0, head.index).replace(/\s+$/, "");
+  const after = rest.slice(end).replace(/^\s+/, "");
+  let out = before && after ? before + " " + after : before + after;
+  out = out.replace(/^[\s/]+/, "").replace(/[\s/]+$/, "");
+  return out;
+}
+
+// 괄호·시각·소요 시간을 지우고 공백과 끝 punctuation 을 다듬는다.
+function shopClean(text) {
+  let s = String(text || "");
+  s = s.replace(/\([^)]*\)/g, "").replace(/（[^）]*）/g, "");
+  s = s.replace(/\d{1,2}:\d{2}/g, "");
+  s = s.replace(/\d+\s*(분|시간)/g, "");
+  s = s.replace(/\s+/g, " ").trim();
+  return s.replace(/^[—\-:→·\s]+/, "").replace(/[—\-:→·\s]+$/, "");
+}
+
+// 제목 하나를 {store, names[]} 로 나눈다.
+function shopParseItem(item) {
+  const title = String(item?.title || "");
+  const dash = title.indexOf("—");
+  const left = shopClean(dash >= 0 ? title.slice(0, dash) : title);
+  const right = dash >= 0 ? title.slice(dash + 1) : "";
+
+  let store = left;
+  let goodsHint = "";
+  const colon = left.search(/[:：]/);
+  if (colon >= 0) {
+    const before = left.slice(0, colon).trim();
+    const after = left.slice(colon + 1).trim();
+    if (before.includes("쇼핑")) store = after;
+    else if (before && !/\s/.test(before) && before.length <= 6) { goodsHint = before; store = after; }
+    else store = before;
+  }
+  store = store.trim().slice(0, 40);
+
+  let goods = shopClean(right).replace(/\s*(비교|구경|확인|둘러보기)$/, "").trim();
+  if (!goods || goods.length > 40 || SHOP_GOODS_REJECT.test(goods)) {
+    goods = goodsHint || (item?.cat === "CAMERA" ? "카메라 용품" : item?.cat === "CLOTHES" ? "옷" : "쇼핑");
+  }
+  const names = goods.split(/[·、]|, /).map(s => s.trim()).filter(Boolean);
+  return { store, names: names.length ? names : ["쇼핑"] };
+}
+
+// 앱에서 고친 일정(state.items)이 먼저 — 묶음 파일의 원래 일정이 아니다.
+function shopItemList(trip) {
+  if (typeof itemsOf === "function") { try { return itemsOf(trip) || []; } catch { /* state 없음 */ } }
+  return Array.isArray(trip?.items) ? trip.items : [];
+}
+
+// 일정 카드 → 살 것 후보. 품목 하나가 후보 하나.
+function shopCandidates(trip) {
+  const out = [];
+  const seen = new Set();
+  shopItemList(trip).forEach((item, index) => {
+    if (!item) return;
+    const cat = String(item.cat || "").toUpperCase();
+    const title = String(item.title || "");
+    const memo = String(item.memo || "");
+    // 메모에 "살 것 —" 목록이 있으면 MOVE 여도 후보.
+    const memoList = memoGoods(memo);
+    if (cat === "MOVE" && !memoList.length) return;
+    const picked = memoList.length > 0 || SHOP_IMPORT_CATS.includes(cat) || SHOP_TITLE_WORDS.test(title) || SHOP_MEMO_WORDS.test(memo);
+    if (!picked) return;
+    const parsed = shopParseItem(item);
+    // 메모 목록이 있으면 그것이 카드의 품목들, 없으면 제목 규칙.
+    const names = memoList.length ? memoList.map(g => g.name) : parsed.names;
+    const itemId = item.id || ("item" + index);
+    // id 는 순번 대신 품목 이름에서 만든 key — 메모를 고쳐도 같은 품목은 같은 id.
+    const keyCount = {};
+    names.forEach((name, n) => {
+      // 같은 매장·같은 품목이 두 일정에 나오면 한 번만 (고엔지 북쪽·남쪽 골목).
+      const dupKey = name + "|" + parsed.store;
+      if (seen.has(dupKey)) return;
+      seen.add(dupKey);
+      const base = "wish_s_" + itemId + "_" + String(name).replace(/\s+/g, "").toLowerCase();
+      keyCount[base] = (keyCount[base] || 0) + 1;
+      out.push({
+        id: keyCount[base] > 1 ? base + "_" + keyCount[base] : base,
+        itemId,
+        fromMemo: memoList.length > 0,
+        day: item.day,
+        time: item.time || "",
+        name,
+        shop: parsed.store,
+        yen: memoList.length
+          ? (memoList[n] ? memoList[n].yen : 0)
+          : (parsed.names.length === 1 && Number(item.cost) > 0 ? Number(item.cost) : 0),
+      });
+    });
+  });
+  return out;
+}
+
 // ---- 살 것 ----------------------------------------------------------------
 
 function wishSection(trip, wish) {

@@ -368,15 +368,16 @@ function timeline(trip, dayItems, done, next) {
     return `<div class="schedule-empty"><p class="empty">이 날은 아직 일정이 없습니다.</p><div class="empty-actions">${editing ? "" : `<button type="button" class="button" data-action="new-item">${icon("add")} 일정 추가</button>`}<button type="button" class="button button--outline" data-action="manage">AI로 채우기</button></div></div>`;
   }
   const legs = dayLegMap(dayItems);
+  const refundIds = taxRefundDepartureIds(trip);
   return `<ol class="timeline">${dayItems.map((item, index) => {
     const checked = done.has(item.id);
     const cancelled = item.statusTone === "muted" && item.status === "취소";
     const isNext = next && next.id === item.id;
-    return timelineRow(trip, item, index, dayItems.length, legs[item.id], checked, cancelled, isNext);
+    return timelineRow(trip, item, index, dayItems.length, legs[item.id], checked, cancelled, isNext, refundIds.has(item.id));
   }).join("")}</ol>`;
 }
 
-function timelineRow(trip, item, index, count, leg, isDone, cancelled, isNext) {
+function timelineRow(trip, item, index, count, leg, isDone, cancelled, isNext, isRefund) {
   const status = item.status && item.status !== "-" && item.status !== "완료" ? item.status : "";
   const tone = (isDone || cancelled) ? "muted" : (item.statusTone || "none");
   const cat = catLabel(trip, item.cat);
@@ -395,6 +396,7 @@ function timelineRow(trip, item, index, count, leg, isDone, cancelled, isNext) {
           <span class="stop-cat">${escape(cat)}</span>
           ${item.isFixedTime ? `<span class="tag-pin" title="고정 시간">${icon("push_pin")}</span>` : ""}
           ${item.together ? `<span class="tag-pin" title="일행과 함께">${icon("group")}</span>` : ""}
+          ${isRefund ? `<span class="tag info">면세 환급</span>` : ""}
           ${status ? `<span class="tag ${escape(tone)}">${escape(status)}</span>` : ""}
           ${editing ? "" : `<button type="button" class="stop-check" data-action="done" data-id="${escape(item.id)}" aria-pressed="${isDone}" aria-label="완료"><span aria-hidden="true">${isDone ? "✓" : ""}</span></button>`}
         </div>
@@ -462,10 +464,14 @@ function renderItemDetail() {
   const showCost = item.cost != null && (item.cost > 0 || !isMovementStop(item));
   const links = ticketMatcherRelated(item, ticketsOf(trip), trip.reservations || []);
   const wishes = relatedWishes(item, wishOf(trip));
+  // 이 카드에서 담은 살 것(id 가 wish_s_<item.id>_ 로 시작) — 쇼핑 화면으로 잇는 버튼.
+  const cardWishes = wishOf(trip).filter(w => w && String(w.id || "").startsWith("wish_s_" + item.id + "_"));
+  const cardShop = String(((cardWishes.find(w => String(w.shop || "").trim()) || {}).shop) || "").trim() || SHOP_UNASSIGNED;
   const mates = state.mates || [];
   const addr = item.address || localPlaceOf(item) || item.mapQuery || item.title || "";
   const localPlace = [String(item.nameLocal || "").trim(), String(item.address || "").trim()].filter(Boolean).join(" · ");
   const cat = catLabel(trip, item.cat);
+  const refundIds = taxRefundDepartureIds(trip);
 
   $("#sheet-body").innerHTML = `
     <div class="sheet-head">
@@ -499,7 +505,9 @@ function renderItemDetail() {
       ${links.length ? links.map(l => linkedTicketHtml(l)).join("") : `<p class="meta detail-block">이 일정에 연결된 티켓·쿠폰이 없어요. 하단 패스의 티켓·예약 탭에서 추가하면 여기에도 보여요.</p>`}
       <div class="detail-kicker">이곳에서 살 것</div>
       ${wishes.length ? wishes.map(w => wishInlineHtml(w, trip)).join("") : `<p class="meta detail-block">이곳에서 살 것이 없어요.</p>`}
+      ${cardWishes.length ? `<button type="button" class="detail-addwish" data-action="detail-open-shop" data-store="${escape(cardShop)}">살 것 ${cardWishes.length}개${cardWishes.filter(w => w.purchased).length ? ` (${cardWishes.filter(w => w.purchased).length}개 삼)` : ""} · 쇼핑에서 보기</button>` : ""}
       <button type="button" class="detail-addwish" data-action="detail-add-wish" data-id="${escape(item.id)}">+ 이곳에서 살 것 추가</button>
+      ${taxRefundBlockHtml(trip, item, refundIds)}
       <div class="detail-actions">
         <a class="button" href="${escape(directionsUrl(item))}" target="_blank" rel="noopener">${icon("place")}구글 지도 길찾기</a>
         <div class="detail-row">
@@ -664,6 +672,9 @@ function relatedWishes(item, wishes) {
   return result.sort((a, b) => (a.purchased ? 1 : 0) - (b.purchased ? 1 : 0));
 }
 function wishMatches(item, w, haystack) {
+  // 일정 카드에서 뽑아 온 품목은 그 카드에만 붙는다 (로프트의 "쇼핑"이 칼디 카드에 끼지 않게).
+  const wid = String(w.id || "");
+  if (wid.startsWith("wish_s_")) return wid.startsWith("wish_s_" + item.id + "_");
   const wishText = wishNormalise((w.shop || "") + " " + (w.name || ""));
   const direct = wishTokens(w.shop).concat(wishTokens(w.name));
   if (direct.some(t => t.length >= 2 && !DISTRICT_KEYS.has(t) && haystack.includes(t))) return true;
@@ -685,6 +696,119 @@ function wishInlineHtml(w, trip) {
     </div>
     <span class="price" style="${bought ? "color:var(--on-surface-variant)" : ""}">${escape(moneySign(amount, trip))}</span>
   </div>`;
+}
+
+// ---- 면세 환급 (출국 카드) -------------------------------------------------
+
+// 나라별 면세 환급 안내. 최소액·환급률은 ShopRules.taxFreeRule 과 같은 값.
+const TAX_REFUND_GUIDES = {
+  JPY: {
+    country: "일본", minimum: 5000, percent: 10,
+    steps: [
+      "2026.11.1부터 리펀드 방식 — 가게에서는 세금 포함 값으로 결제",
+      "체크인 전에 세관 확인 (출국장 면세 키오스크 또는 Visit Japan Web) — 산 물건은 부치지 말고 들고 가기",
+      "여권 필수 · 구입 후 90일 이내 · 일본에서 쓰거나 먹은 소모품은 환급 안 됨",
+      "세관 확인 뒤 환급은 가게가 정한 방식(카드·간편결제·계좌·현금)으로",
+      "절차 때문에 비행기를 놓쳐도 보상 없음 — 공항에 일찍 도착",
+    ],
+  },
+  EUR: {
+    country: "유럽", minimum: 100, percent: 12,
+    steps: [
+      "체크인 전에 세관 확인 (프랑스 PABLO 같은 전자 키오스크) — 물건·면세 서류·여권",
+      "유럽연합을 마지막으로 떠나는 나라 공항에서 한 번에",
+      "확인 뒤 환급 창구 또는 서류에 적힌 방식으로 환급",
+    ],
+  },
+  THB: {
+    country: "태국", minimum: 2000, percent: 7,
+    steps: [
+      "체크인 전에 세관 VAT Refund 창구에서 확인 도장 — 물건·서류·여권",
+      "출국 심사 뒤 환급 창구에서 돈 받기",
+      "같은 가게 하루 2,000밧 이상 · 구입 후 60일 이내",
+    ],
+  },
+  SGD: {
+    country: "싱가포르", minimum: 100, percent: 9,
+    steps: [
+      "체크인 전에 eTRS 셀프 키오스크에서 확인 — 물건 보여 줄 수 있게 들고 가기",
+      "구입 후 2개월 이내 · 여권",
+    ],
+  },
+  TWD: {
+    country: "대만", minimum: 2000, percent: 5,
+    steps: [
+      "체크인 전에 세관 확인 → 환급 창구",
+      "구입 후 90일 이내 · 여권",
+    ],
+  },
+  AUD: {
+    country: "호주", minimum: 300, percent: 10,
+    steps: [
+      "TRS — 출국 심사 뒤 TRS 창구, 출발 30분 전까지",
+      "구입 후 60일 이내 · 앱에 미리 입력하면 빠름",
+    ],
+  },
+};
+
+const TAX_REFUND_FLIGHT_RE = /[A-Za-z]{2}\s?\d{2,4}/;
+
+function taxRefundCurrency(trip) {
+  const code = typeof tripCurrencyCode === "function" ? tripCurrencyCode(trip) : "";
+  return String(code || "").trim().toUpperCase() || "JPY";
+}
+
+function taxRefundGuide(currency) {
+  const code = String(currency || "").trim().toUpperCase();
+  return TAX_REFUND_GUIDES[code] || null;
+}
+
+// 마지막 날의 마지막 출국 비행기와, 그 앞의 공항·출국 수속·면세 카드.
+function taxRefundDepartureIds(trip) {
+  const ids = new Set();
+  if (!trip || !taxRefundGuide(taxRefundCurrency(trip))) return ids;
+  const items = itemsOf(trip);
+  if (!items.length) return ids;
+  const lastDay = items.reduce((max, item) => Math.max(max, Number(item.day) || 0), 0);
+  const dayItems = items.filter(item => (Number(item.day) || 0) === lastDay);
+  let flight = null;
+  dayItems.forEach(item => {
+    if (item.cat !== "MOVE") return;
+    const title = String(item.title || "");
+    if (TAX_REFUND_FLIGHT_RE.test(title) || /항공|비행기|출국편|귀국편/.test(title)) flight = item;
+  });
+  if (!flight) return ids;
+  dayItems.slice(0, dayItems.indexOf(flight)).forEach(item => {
+    if (/공항|출국 수속|면세/.test(String(item.title || ""))) ids.add(item.id);
+  });
+  ids.add(flight.id);
+  return ids;
+}
+
+// 지출 장부(state.duty) 중 여행 통화 행의 면세 대상 건수·예상 환급·남은 건수.
+function taxRefundSummary(trip) {
+  const currency = taxRefundCurrency(trip);
+  const guide = taxRefundGuide(currency);
+  const empty = { guide, currency, count: 0, refund: 0, pending: 0, text: "" };
+  if (!guide) return empty;
+  const rows = (typeof state !== "undefined" && state.duty && Array.isArray(state.duty[trip.id])) ? state.duty[trip.id] : [];
+  const mine = rows.filter(row => String((row && row.currency) || "JPY").toUpperCase() === currency);
+  const eligible = mine.filter(row => Number(row.yen) >= guide.minimum);
+  const refund = eligible.reduce((sum, row) => sum + Math.floor(Number(row.yen) * guide.percent / 100), 0);
+  const pending = eligible.filter(row => row.refunded !== true).length;
+  const text = eligible.length
+    ? `면세 대상 ${eligible.length}건 · 예상 환급 ${moneySign(refund, trip)} · 남은 ${pending}건`
+    : "아직 면세 대상 구매 없음";
+  return { guide, currency, count: eligible.length, refund, pending, text };
+}
+
+function taxRefundBlockHtml(trip, item, ids) {
+  if (!ids.has(item.id)) return "";
+  const summary = taxRefundSummary(trip);
+  if (!summary.guide) return "";
+  return `<div class="detail-kicker">면세 환급 · ${escape(summary.guide.country)}</div>
+      <p class="detail-block" style="color:var(--primary);font-weight:600">${escape(summary.text)}</p>
+      <ol class="locate-steps" style="margin-top:10px">${summary.guide.steps.map(step => `<li><span>${escape(step)}</span></li>`).join("")}</ol>`;
 }
 
 // ---- 스팟 시트 (SpotsScreen.kt) --------------------------------------------
