@@ -692,6 +692,7 @@ function wishInlineHtml(w, trip) {
     <button type="button" class="stop-check" data-action="detail-buy" data-id="${escape(w.id)}" aria-pressed="${bought}" aria-label="구매"><span aria-hidden="true">${bought ? "✓" : ""}</span></button>
     <div class="name">
       <div style="${bought ? "text-decoration:line-through;color:var(--on-surface-variant)" : ""}">${escape(w.name || "이름 없음")}</div>
+      ${w.nameLocal ? `<div class="wish-inline-local">${escape(w.nameLocal)}</div>` : ""}
       <div class="meta">${bought && w.paidYen > 0 ? "실제 " : "예상 "}${escape(moneySign(amount, trip))}${w.shop ? " · " + escape(w.shop) : ""}</div>
     </div>
     <span class="price" style="${bought ? "color:var(--on-surface-variant)" : ""}">${escape(moneySign(amount, trip))}</span>

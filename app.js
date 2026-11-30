@@ -252,6 +252,7 @@ function withMemoGoods(trip, items) {
     if (!goods.length) return item;
     const listed = goods.map(w => {
       let line = String(w.name || "");
+      if (w.nameLocal) line += " 〔" + w.nameLocal + "〕";
       if (Number(w.yen) > 0) line += " " + Number(w.yen) + "엔";
       if (w.purchased) line += "(삼)";
       return line;
@@ -275,6 +276,10 @@ function setItems(trip, items) {
 function syncWishFromSchedule(trip) {
   if (!trip) return;
   let candidates = [];
+  // 예전 규칙이 넣은 "옷"·"쇼핑" 같은 빈 품목(아직 안 산 것)은 지운다.
+  const before = arr(state.wishlist[trip.id]);
+  const cleaned = before.filter(w => !(w && String(w.id || "").startsWith("wish_s_") && !w.purchased && isShopPlaceholder(w.name)));
+  if (cleaned.length !== before.length) { state.wishlist[trip.id] = cleaned; save(); }
   try { candidates = arr(shopCandidates(trip)); } catch { return; }
   if (!candidates.length) return;
   const items = itemsOf(trip);
@@ -282,6 +287,16 @@ function syncWishFromSchedule(trip) {
   const known = new Set(seen);
   const nextSeen = [...seen];
   const list = wishOf(trip);
+  // 후보가 들고 온 현지어 이름으로 기존 품목의 빈 칸을 채운다.
+  const localById = new Map(candidates.filter(c => c && c.id && c.nameLocal).map(c => [c.id, c.nameLocal]));
+  let filled = 0;
+  const base = list.map(w => {
+    if (!w || String(w.nameLocal || "").trim()) return w;
+    const local = localById.get(w.id);
+    if (!local) return w;
+    filled += 1;
+    return { ...w, nameLocal: local };
+  });
   const have = new Set(list.map(w => w.id));
   const added = [];
   const remember = id => { if (!known.has(id)) { known.add(id); nextSeen.push(id); } };
@@ -295,7 +310,7 @@ function syncWishFromSchedule(trip) {
     if (legacy) { remember(c.id); return; }
     have.add(c.id);
     remember(c.id);
-    added.push({ id: c.id, name: c.name, yen: c.yen, shop: c.shop, purchased: false, paidYen: 0 });
+    added.push({ id: c.id, name: c.name, nameLocal: c.nameLocal || "", note: "", yen: c.yen, shop: c.shop, purchased: false, paidYen: 0 });
   };
 
   const byItem = new Map();
@@ -327,9 +342,9 @@ function syncWishFromSchedule(trip) {
 
   const seenChanged = nextSeen.length !== seen.length;
   state.shopSeen[trip.id] = nextSeen;
-  if (added.length) state.wishlist[trip.id] = [...list, ...added];
+  if (added.length || filled) state.wishlist[trip.id] = [...base, ...added];
   if (itemsChanged) setItems(trip, nextItems);
-  else if (added.length || seenChanged) save();
+  else if (added.length || filled || seenChanged) save();
 }
 
 function catLabel(trip, key) {
@@ -1435,7 +1450,7 @@ function buildBackup(trip) {
     schedule: { days: trip.days.length, itemCount: items.length, items: items.map(i => model.itemJson(i, true)) },
     tickets: tickets.map(t => ({ id: t.id, type: t.type, title: t.title, subtitle: t.subtitle, code: t.code, note: t.note, url: t.url, phone: t.phone })),
     shopping: {
-      wishlist: wishlist.map(w => ({ id: w.id, name: w.name, yen: w.yen, shop: w.shop, purchased: w.purchased, paidYen: w.paidYen })),
+      wishlist: wishlist.map(w => ({ id: w.id, name: w.name, nameLocal: w.nameLocal || "", note: w.note || "", yen: w.yen, shop: w.shop, purchased: w.purchased, paidYen: w.paidYen })),
       duty: duty.map(d => ({ id: d.id, name: d.name, yen: d.yen, refunded: d.refunded, cabin: d.cabin, payment: d.payment, date: d.date, currency: d.currency })),
       usdKrw: round2(usdKrw),
     },
@@ -1757,7 +1772,7 @@ function handleSubmit(kind, form) {
     const id = form.dataset.id;
     const list = wishOf(trip);
     const existing = list.find(w => w.id === id);
-    const w = { id: existing ? existing.id : ("wish_" + Date.now()), name, yen: Number(v.get("yen")) || 0, shop: v.get("shop").trim(), purchased: existing?.purchased || false, paidYen: existing?.paidYen || 0 };
+    const w = { id: existing ? existing.id : ("wish_" + Date.now()), name, nameLocal: String(v.get("nameLocal") || "").trim(), note: String(v.get("note") || "").trim(), yen: Number(v.get("yen")) || 0, shop: v.get("shop").trim(), purchased: existing?.purchased || false, paidYen: existing?.paidYen || 0 };
     state.wishlist[trip.id] = existing ? list.map(x => x.id === id ? w : x) : [...list, w];
     save(); closeDialog(); render();
     return;
@@ -1874,7 +1889,17 @@ document.addEventListener("click", async event => {
     case "wish-edit": { const w = trip ? wishOf(trip).find(x => x.id === btn.dataset.id) : null; if (w) openWishEditor(w); break; }
     case "wish-buy": { const w = trip ? wishOf(trip).find(x => x.id === btn.dataset.id) : null; if (w) openPurchase(w); break; }
     case "wish-delete": deleteWish(btn.dataset.id); break;
+    case "wish-row-delete": {
+      const w = trip ? wishOf(trip).find(x => x.id === btn.dataset.id) : null;
+      if (!w) break;
+      if (!window.confirm(`'${w.name || "이름 없음"}' 지울까요?\n살 것 목록에서 지워요. 일정에서 다시 들어오지 않아요.`)) break;
+      state.wishlist[trip.id] = arr(state.wishlist[trip.id]).filter(x => x.id !== w.id);
+      save(); render(); toast("지웠어요");
+      break;
+    }
     case "wish-store": { const input = $("[name=shop]"); if (input) { input.value = btn.dataset.store; input.focus(); } break; }
+    case "wish-local-ai": if (trip) startWishLocalFill(trip); break;
+    case "wish-local-fill": applyWishLocalAnswer(); break;
     case "rate-set": if (typeof xoRateSet === "function") xoRateSet(Number(btn.dataset.value)); break;
     case "duty-new": openDutyEditor(null); break;
     case "duty-edit": { const d = trip ? dutyOf(trip).find(x => x.id === btn.dataset.id) : null; if (d) openDutyEditor(d); break; }

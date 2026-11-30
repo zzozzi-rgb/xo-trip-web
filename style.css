@@ -1174,6 +1174,7 @@ dialog {
 .wish-inline .stop-check { width: 34px; height: 34px; margin-left: 0; }
 .wish-inline .name { flex: 1; min-width: 0; font-size: 14px; line-height: 20px; }
 .wish-inline .name .meta { font-size: 10px; line-height: 13px; }
+.wish-inline .wish-inline-local { font-size: 11px; line-height: 15px; color: var(--on-surface-variant); }
 .wish-inline .price { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* spots sheet */
@@ -1294,10 +1295,27 @@ dialog {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .shop-wish.done .shop-wish-name { color: var(--on-surface-variant); text-decoration: line-through; }
+.shop-wish-local {
+  font-size: 13px; line-height: 17px; font-weight: 500;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.shop-wish.done .shop-wish-local { color: var(--on-surface-variant); }
+.shop-wish-note { font-size: 11.5px; line-height: 15px; color: var(--on-surface-variant); }
 .shop-wish-cat { font-size: 10px; line-height: 13px; color: var(--on-surface-variant); }
+.wish-fill-row { display: flex; justify-content: flex-end; padding: 0 22px 10px; }
 .shop-wish-price { display: flex; flex-direction: column; align-items: flex-end; font-size: 16px; line-height: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .shop-wish.done .shop-wish-price { color: var(--on-surface-variant); }
 .shop-wish-price small { font-size: 10px; line-height: 13px; color: var(--on-surface-variant); font-weight: 500; margin-top: 1px; letter-spacing: .3px; }
+.shop-wish-del {
+  width: 32px; height: 32px; flex: none; margin: -6px -8px -6px -4px;
+  display: grid; place-items: center;
+  background: none; border: 0; border-radius: 8px;
+  color: var(--outline); opacity: .55;
+  transition: opacity .15s ease, color .15s ease;
+}
+.shop-wish-del .icon { width: 15px; height: 15px; }
+.shop-wish-del:hover, .shop-wish-del:focus-visible { opacity: 1; color: var(--on-surface-variant); }
+.shop-wish-del:active { opacity: 1; color: var(--primary); }
 
 .ledger-actions { display: flex; align-items: center; padding: 12px 22px 4px; }
 .spacer { flex: 1; }

@@ -424,16 +424,33 @@ function shopItemName(text) {
     .replace(/\s+/g, " ").trim();
 }
 
-// 메모에서 살 것 목록을 꺼낸다 → [{name, yen}].
+// 메모 목록의 〔현지어〕 — 이름에서 떼어 nameLocal 로 들고 온다. id 는 〔〕 뺀 이름으로 만든다.
+function shopLocalSplit(value) {
+  const locals = [];
+  const plain = String(value || "")
+    .replace(/〔\s*([^〕]*?)\s*〕/g, (match, local) => {
+      const picked = String(local || "").replace(/\s+/g, " ").trim();
+      if (picked) locals.push(picked);
+      return " ";
+    })
+    .replace(/\s+/g, " ").trim();
+  return { name: plain, nameLocal: locals.join(" ") };
+}
+
+// 메모에서 살 것 목록을 꺼낸다 → [{name, yen, nameLocal}].
 function memoGoods(memo) {
   const text = String(memo || "");
   const head = SHOP_MEMO_HEAD.exec(text);
   if (!head) return [];
   let rest = text.slice(head.index + head[0].length);
   rest = rest.replace(/\([^)]*\)/g, "").replace(/（[^）]*）/g, "");
+  // 〔현지어〕 안의 구분자(·, /)는 품목을 쪼개지 않게 잠시 감춘다.
+  rest = rest.replace(/〔[^〕]*〕/g, m => m.replace(/·/g, "\u0001").replace(/\//g, "\u0002"));
   // 끝 자르기: 첫 "제외" 또는 ". " 또는 문자열 끝.
   const stops = [rest.indexOf("제외"), rest.indexOf(". ")].filter(i => i >= 0);
   if (stops.length) rest = rest.slice(0, Math.min(...stops));
+  // 메모 끝이 "… 350엔." 처럼 마침표로 끝나면 떼어 낸다 (그래야 가격·이름 key 가 같다).
+  rest = rest.trimEnd().replace(/\.$/, "");
   const out = [];
   // " / " 만 쪼갠다 ("위스키/우디향" 처럼 공백 없는 슬래시는 그대로).
   rest.split(" / ").forEach(chunk => {
@@ -441,7 +458,9 @@ function memoGoods(memo) {
     const colon = body.search(/[:：]/);
     if (colon >= 0 && body.slice(0, colon).trim().length <= 12) body = body.slice(colon + 1);
     body.split("·").forEach(piece => {
-      let name = piece.trim();
+      let name = piece.trim().replace(/\u0001/g, "·").replace(/\u0002/g, "/");
+      const local = shopLocalSplit(name);
+      name = local.name;
       let yen = 0;
       const price = name.match(SHOP_MEMO_PRICE);
       if (price) {
@@ -450,7 +469,7 @@ function memoGoods(memo) {
         if (!price[2] && !price[3]) yen = Number(price[1].replace(/,/g, "")) || 0;
       }
       name = shopItemName(name);
-      if (name) out.push({ name, yen });
+      if (name) out.push({ name, yen, nameLocal: local.nameLocal });
     });
   });
   return out;
@@ -515,11 +534,10 @@ function shopParseItem(item) {
   store = store.trim().slice(0, 40);
 
   let goods = shopClean(right).replace(/\s*(비교|구경|확인|둘러보기)$/, "").trim();
-  if (!goods || goods.length > 40 || SHOP_GOODS_REJECT.test(goods)) {
-    goods = goodsHint || (item?.cat === "CAMERA" ? "카메라 용품" : item?.cat === "CLOTHES" ? "옷" : "쇼핑");
-  }
-  const names = goods.split(/[·、]|, /).map(s => s.trim()).filter(Boolean);
-  return { store, names: names.length ? names : ["쇼핑"] };
+  if (!goods || goods.length > 40 || SHOP_GOODS_REJECT.test(goods)) goods = goodsHint;
+  // 품목 이름이 없으면 후보도 없다 — "옷"·"쇼핑" 같은 카테고리 이름은 살 것이 아니다.
+  const names = String(goods || "").split(/[·、]|, /).map(s => s.trim()).filter(s => s && !isShopPlaceholder(s));
+  return { store, names };
 }
 
 // 앱에서 고친 일정(state.items)이 먼저 — 묶음 파일의 원래 일정이 아니다.
@@ -527,6 +545,14 @@ function shopItemList(trip) {
   if (typeof itemsOf === "function") { try { return itemsOf(trip) || []; } catch { /* state 없음 */ } }
   return Array.isArray(trip?.items) ? trip.items : [];
 }
+
+// 카테고리 이름·일정 표시일 뿐 품목이 아닌 말 — 후보로 뽑지 않고, 예전에 담긴 것은 지운다.
+const SHOP_PLACEHOLDERS = new Set([
+  "옷", "의류", "잡화", "과자", "간식", "디저트", "화장품", "약", "상비약", "식품", "음식",
+  "기념품", "선물", "굿즈", "소품", "생활용품", "요리템", "고정템", "카메라 용품",
+  "쇼핑", "필수", "구경",
+]);
+function isShopPlaceholder(name) { return SHOP_PLACEHOLDERS.has(String(name || "").trim()); }
 
 // 일정 카드 → 살 것 후보. 품목 하나가 후보 하나.
 function shopCandidates(trip) {
@@ -538,13 +564,15 @@ function shopCandidates(trip) {
     const title = String(item.title || "");
     const memo = String(item.memo || "");
     // 메모에 "살 것 —" 목록이 있으면 MOVE 여도 후보.
-    const memoList = memoGoods(memo);
+    // "과자"·"잡화" 같은 분류 이름은 품목이 아니다.
+    const memoList = memoGoods(memo).filter(g => !isShopPlaceholder(g.name));
     if (cat === "MOVE" && !memoList.length) return;
     const picked = memoList.length > 0 || SHOP_IMPORT_CATS.includes(cat) || SHOP_TITLE_WORDS.test(title) || SHOP_MEMO_WORDS.test(memo);
     if (!picked) return;
     const parsed = shopParseItem(item);
     // 메모 목록이 있으면 그것이 카드의 품목들, 없으면 제목 규칙.
     const names = memoList.length ? memoList.map(g => g.name) : parsed.names;
+    const locals = memoList.length ? memoList.map(g => g.nameLocal || "") : parsed.names.map(() => "");
     const itemId = item.id || ("item" + index);
     // id 는 순번 대신 품목 이름에서 만든 key — 메모를 고쳐도 같은 품목은 같은 id.
     const keyCount = {};
@@ -562,6 +590,7 @@ function shopCandidates(trip) {
         day: item.day,
         time: item.time || "",
         name,
+        nameLocal: locals[n] || (memoList.length ? "" : String(item.nameLocal || "")),
         shop: parsed.store,
         yen: memoList.length
           ? (memoList[n] ? memoList[n].yen : 0)
@@ -590,6 +619,9 @@ function wishSection(trip, wish) {
   groups.sort((a, b) => (a.store === SHOP_UNASSIGNED ? 1 : 0) - (b.store === SHOP_UNASSIGNED ? 1 : 0));
 
   const parts = [];
+  if (wish.length && wish.some(w => !String(w.nameLocal || "").trim() || !String(w.note || "").trim())) {
+    parts.push(`<div class="wish-fill-row"><button type="button" class="small-action" data-action="wish-local-ai">${icon("translate")}<span>현지어·설명 채우기</span></button></div>`);
+  }
   if (wish.length && stores.length > 1) {
     const pills = [["", "전체"]].concat(stores.map(s => [s, s]));
     parts.push(`<div class="store-strip">${pills.map(([val, label]) => `<button type="button" class="filter-pill ${activeFilter === val ? "on" : ""}" data-action="shop-filter" data-store="${escape(val)}" aria-pressed="${activeFilter === val}">${escape(label)}</button>`).join("")}</div>`);
@@ -624,9 +656,12 @@ function wishRow(trip, w) {
     <span class="shop-cat" aria-hidden="true">${cat.glyph}</span>
     <button type="button" class="shop-wish-main" data-action="wish-edit" data-id="${escape(w.id)}">
       <span class="shop-wish-name">${escape(w.name || "이름 없음")}</span>
+      ${w.nameLocal ? `<span class="shop-wish-local">${escape(w.nameLocal)}</span>` : ""}
+      ${w.note ? `<span class="shop-wish-note">${escape(w.note)}</span>` : ""}
       <span class="shop-wish-cat">${escape(cat.label)}</span>
     </button>
     <span class="shop-wish-price">${escape(moneySign(amount, trip))}<small>${escape(note)}</small></span>
+    <button type="button" class="shop-wish-del" data-action="wish-row-delete" data-id="${escape(w.id)}" aria-label="지우기">${icon("delete")}</button>
   </div>`;
 }
 
@@ -669,16 +704,78 @@ function dutyRow(trip, d) {
 
 function openWishEditor(w) {
   const trip = activeTrip();
-  const value = w || { id: "", name: "", yen: 0, shop: "" };
+  const value = w || { id: "", name: "", nameLocal: "", note: "", yen: 0, shop: "" };
   const unit = trip.currencyUnit || trip.currency || "";
   showDialog(w ? "살 것 수정" : "살 것 추가", `<form class="editor" data-form="wish" data-id="${escape(w?.id || "")}">
     <label>품목<input name="name" maxlength="80" value="${escape(value.name)}" required></label>
+    <label>현지어 이름<input name="nameLocal" maxlength="120" value="${escape(value.nameLocal)}" placeholder="예: セキ孫六 三徳包丁 165mm"></label>
+    <label>설명<input name="note" maxlength="120" value="${escape(value.note)}" placeholder="예: 위장약 · 노란 상자"></label>
     <label>예상 금액 (${escape(unit)})<input name="yen" type="number" min="0" max="10000000" value="${value.yen || ""}"></label>
     <label>매장 · 장소<input name="shop" maxlength="80" value="${escape(value.shop)}"></label>
     <div class="chips" style="margin:0">${STORE_SUGGESTIONS.map(s => `<button type="button" class="chip" data-action="wish-store" data-store="${escape(s)}">${escape(s)}</button>`).join("")}</div>
     <p class="meta">같은 매장의 품목을 한데 모아 보여 줘요. 매장을 비워 두면 '미지정'으로 표시해요.</p>
     <button class="button">${w ? "저장" : "추가"}</button>
     ${w ? `<button type="button" class="remove" data-action="wish-delete" data-id="${escape(w.id)}">이 품목 삭제</button>` : ""}</form>`);
+}
+
+// 살 것의 현지어 이름·설명을 AI 에 물어 채운다 (앱은 AI 를 직접 부르지 않는다).
+function wishLocalFillPrompt(trip) {
+  const targets = wishOf(trip).filter(w => !String(w.nameLocal || "").trim() || !String(w.note || "").trim());
+  const lang = typeof model.languageLabel === "function" ? model.languageLabel(trip) : "현지어";
+  return [
+    `여행지: ${trip.place} (${lang}). 아래 쇼핑 목록 각 품목의 현지어 상품명(가게 점원에게 보여 줄 이름)과`,
+    "한국어 한 줄 설명(무엇인지·찾는 법, 20자 안팎)을 채워 JSON 하나로만 돌려줘. id 는 그대로.",
+    JSON.stringify(targets.map(w => ({ id: w.id, nameLocal: "", note: "" }))),
+    "품목: " + JSON.stringify(targets.map(w => ({ id: w.id, name: w.name, shop: w.shop }))),
+  ].join("\n");
+}
+
+function startWishLocalFill(trip) {
+  const targets = wishOf(trip).filter(w => !String(w.nameLocal || "").trim() || !String(w.note || "").trim());
+  if (!targets.length) { toast("이미 다 채워져 있어요"); return; }
+  sendToAi(wishLocalFillPrompt(trip), "현지어·설명 요청을");
+  showDialog("현지어·설명 채우기", `<form class="editor" data-form="wish-local">
+    <p class="meta">위 요청을 AI 에 붙여 넣고, 받은 답(JSON)을 아래에 붙여 넣어 주세요. 이미 적은 값은 그대로 두고 빈 칸만 채워요.</p>
+    <textarea name="answer" rows="8" placeholder='[{"id":"...","nameLocal":"...","note":"..."}]'></textarea>
+    <button type="button" class="button" data-action="wish-local-fill">채우기</button></form>`);
+}
+
+function applyWishLocalAnswer() {
+  const trip = activeTrip();
+  if (!trip) return;
+  const box = document.querySelector('#dialog-body textarea[name="answer"]');
+  const raw = String(box?.value || "");
+  const start = raw.indexOf("[");
+  const end = raw.lastIndexOf("]");
+  if (start < 0 || end <= start) { toast("답에서 JSON 을 찾지 못했어요"); return; }
+  let rows;
+  try { rows = JSON.parse(raw.slice(start, end + 1)); } catch { toast("JSON 을 읽지 못했어요"); return; }
+  if (!Array.isArray(rows)) { toast("JSON 을 읽지 못했어요"); return; }
+  const byId = new Map();
+  rows.forEach(row => {
+    if (!row || typeof row !== "object") return;
+    const id = String(row.id || "").trim();
+    if (!id) return;
+    byId.set(id, {
+      nameLocal: String(row.nameLocal || "").replace(/\s+/g, " ").trim(),
+      note: String(row.note || "").replace(/\s+/g, " ").trim(),
+    });
+  });
+  let filled = 0;
+  const next = wishOf(trip).map(w => {
+    const row = byId.get(w.id);
+    if (!row) return w;
+    let changed = false;
+    const out = { ...w };
+    if (!String(w.nameLocal || "").trim() && row.nameLocal) { out.nameLocal = row.nameLocal; changed = true; }
+    if (!String(w.note || "").trim() && row.note) { out.note = row.note; changed = true; }
+    if (changed) filled += 1;
+    return out;
+  });
+  if (!filled) { toast("새로 채울 칸이 없어요"); return; }
+  state.wishlist[trip.id] = next;
+  save(); closeDialog(); render();
+  toast(`${filled}개 채웠어요`);
 }
 
 function purchasePreviewText(paid) {

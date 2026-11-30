@@ -1157,6 +1157,8 @@ globalThis.XO_MODEL = (() => {
     return {
       id: text(r.id) || "wish_" + hashCode(text(r.name)),
       name: text(r.name),
+      nameLocal: text(r.nameLocal),
+      note: text(r.note),
       yen: amountOr(r.yen, 0),
       shop: text(r.shop),
       purchased: r.purchased === true,
