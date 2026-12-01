@@ -125,6 +125,14 @@ const aiWizard = (() => {
     }
     restoreOffer = draftDiffers(trip) && restoreSettledFor !== tripSignature(trip);
   }
+  // 아까 AI로 보냈지만 답을 아직 못 받은 요청이 있으면 폼 맨 위에 조용히 알린다.
+  // (예전에는 마법사를 열면 곧바로 '복사한 뒤 돌아오세요' 화면으로 넘어갔다 — 이제는 항상 폼부터.)
+  function pendingBanner() {
+    if (!pending) return "";
+    return `<div class="ai-restore" role="status" style="display:grid;gap:8px;margin-bottom:12px;padding:10px 12px;border:1px solid var(--outline-variant);border-radius:12px;background:var(--surface-container)">
+      <p style="margin:0;font-size:.875rem;line-height:1.5">아까 AI에 보낸 요청이 있어요</p>
+      <div style="display:flex;gap:4px;flex-wrap:wrap">${button("pending-paste", "받은 답 붙여넣기", "ai-outline")}${button("pending-dismiss", "지우기", "ai-text")}</div></div>`;
+  }
   function restoreBanner() {
     if (!restoreOffer) return "";
     const summary = joined([clean(draft.place), draft.undecided ? "날짜 미정" : shortDates(draft.start, draft.end)]);
@@ -200,7 +208,7 @@ const aiWizard = (() => {
   }
 
   function formHtml() {
-    return `${section(0, `${restoreBanner()}<p class="ai-handoff">여행 조건을 고르면 AI에 보낼 요청 문구를 만들어요. 받은 답을 붙여넣으면 XO Trip에 일정이 들어와요.</p>
+    return `${pendingBanner()}${section(0, `${restoreBanner()}<p class="ai-handoff">여행 조건을 고르면 AI에 보낼 요청 문구를 만들어요. 받은 답을 붙여넣으면 XO Trip에 일정이 들어와요.</p>
         ${field("place", "어디로", { placeholder: "도쿄, 요코하마", required: true, error: "place" })}
         <p class="ai-error" id="ai-error-place" role="alert" hidden></p>
         <fieldset class="ai-question"><legend>언제 <small>필수</small></legend>
@@ -309,11 +317,20 @@ const aiWizard = (() => {
       return;
     }
     const target = currentAiTarget();
+    const signedIn = !!(globalThis.XO_CLOUD && XO_CLOUD.session());
+    const sendAction = button("send", target.url ? `${target.label}로 보내기` : "요청 문구 복사하기",
+      signedIn ? "ai-outline" : "ai-primary", target.url ? "open_in_new" : "content_copy");
+    // 로그인돼 있으면 주 버튼이 서버 '바로 만들기', 복사 방식은 아래 작은 보조 버튼으로 남긴다(규격 5장).
+    const actions = signedIn
+      ? `<div class="ai-step-actions">${previous}${button("direct", "바로 만들기", "ai-primary")}</div>
+        <div class="ai-step-actions">${sendAction}</div>`
+      : `<div class="ai-step-actions">${previous}${sendAction}</div>
+        <p class="ai-handoff" style="margin:6px 0 0">로그인하면 버튼 하나로 바로 만들어요</p>`;
     footer.innerHTML = `<details class="ai-target"><summary>사용할 AI · ${target.label}${icon("chevron_down")}</summary>
       <div class="ai-target-list">${AI_TARGETS.map(t => `<button type="button" data-ai="target" data-key="${t.key}" aria-pressed="${t.key === target.key}">
         ${t.label}${t.key === target.key ? icon("check") : ""}</button>`).join("")}</div></details>
       <p class="ai-handoff" id="ai-send-hint"${formReady() ? " hidden" : ""}>여행지와 날짜를 입력하면 AI에 보낼 수 있어요. 날짜가 정해지지 않았다면 ‘아직 미정’을 선택하세요.</p>
-      <div class="ai-step-actions">${previous}${button("send", target.url ? `${target.label}로 보내기` : "요청 문구 복사하기", "ai-primary", target.url ? "open_in_new" : "content_copy")}</div>`;
+      ${actions}`;
   }
 
   function showForm(index = step) {
@@ -386,11 +403,9 @@ const aiWizard = (() => {
       returnFocus = document.activeElement;
       wizard.showModal();
     }
-    if (pending && index == null) showWaiting();
-    else {
-      seedDraft();
-      showForm(index);
-    }
+    // 항상 조건 폼부터 연다. 아까 보낸 요청이 있으면 폼 위 배너로만 알려 준다(예전엔 대기 화면으로 넘어갔다).
+    seedDraft();
+    showForm(index);
     if (view !== "form" || step === 0) wizard.querySelector("#ai-wizard-title").focus({ preventScroll: true });
   }
 
@@ -489,6 +504,63 @@ const aiWizard = (() => {
     } finally {
       sending = false;
       sendButton.disabled = false;
+    }
+  }
+
+  // 로그인돼 있을 때: 중간 서버(ai-ask Edge Function)가 여행 JSON 을 받아 온다.
+  // 규격: docs/review/ai-ask-server-spec-2026-12-01.md 5장
+  const DIRECT_TIMEOUT_MS = 160000;
+
+  function directError(status, code) {
+    const useSend = `‘${currentAiTarget().label}로 보내기’를 써 주세요`;
+    if (status === 401 || code === "login") return "다시 로그인해 주세요";
+    if (code === "user_limit") return `오늘은 여기까지 쓸 수 있어요 (하루 30번). ${useSend}`;
+    if (code === "total_limit") return `오늘 서버 사용량이 다 찼어요. ${useSend}`;
+    if (code === "too_long") return "요청이 너무 길어요";
+    if (code === "timeout") return `AI 답이 늦어요. 여행 기간을 줄이거나 ${useSend}`;
+    return `AI 서버 오류예요. ${useSend}`;
+  }
+
+  async function direct() {
+    if (sending || !validate()) return;
+    sending = true;
+    const directButton = wizard.querySelector("[data-ai=direct]");
+    const directLabel = directButton?.querySelector("span");
+    if (directButton) {
+      directButton.disabled = true;
+      if (directLabel) directLabel.textContent = "만드는 중… (1~2분)";
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), DIRECT_TIMEOUT_MS);
+    try {
+      let token = "";
+      try { token = await XO_CLOUD.validToken(); } catch { token = ""; }
+      if (!token) { toast("다시 로그인해 주세요"); return; }
+      const res = await fetch(XO_CLOUD.SUPABASE_URL + "/functions/v1/ai-ask", {
+        method: "POST",
+        headers: {
+          apikey: XO_CLOUD.KEY,
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ prompt: prompt() }),
+        signal: controller.signal,
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) { toast(directError(res.status, data && data.error)); return; }
+      const raw = (data && data.text) || "";
+      try { preview(parse(raw, "new"), "new", raw, "server"); }
+      catch { toast(`AI 답을 읽지 못했어요. 다시 해 보거나 ‘${currentAiTarget().label}로 보내기’를 써 주세요`); }
+    } catch {
+      // 시간 초과(AbortError)·연결 실패 모두 같은 안내.
+      toast(directError(0, "timeout"));
+    } finally {
+      clearTimeout(timer);
+      sending = false;
+      if (directButton && directButton.isConnected) {
+        directButton.disabled = false;
+        if (directLabel) directLabel.textContent = "바로 만들기";
+      }
     }
   }
 
@@ -731,6 +803,12 @@ const aiWizard = (() => {
         showSheet("입력한 답을 지울까요?", "", "", button("confirm-reset", "초기화", "ai-primary") + button("sheet-close", "취소"));
         return;
       case "send": send(); return;
+      case "direct": direct(); return;
+      case "pending-paste": paste("new"); return;
+      case "pending-dismiss":
+        setPending(null);
+        control.closest(".ai-restore")?.remove();
+        return;
       case "keep-draft":
         restoreOffer = false;
         restoreSettledFor = tripSignature(currentTripInfo());
