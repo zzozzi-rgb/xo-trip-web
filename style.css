@@ -626,6 +626,9 @@ svg { display: block; }
 .tag.alert { color: #B3341A; background: rgba(179, 52, 26, .12); }
 .tag.muted { color: var(--on-surface-variant); background: var(--surface-variant); }
 .tag-pin { font-size: 11px; font-weight: 700; color: var(--on-surface-variant); }
+.tag.status-tag { cursor: pointer; }
+.tag.status-tag:active { filter: brightness(.94); }
+.status-empty { font-size: 10px; font-weight: 700; letter-spacing: .3px; color: var(--secondary); padding: 3px 0; }
 .stop-links .text-button { min-height: 34px; padding: 4px 8px; font-size: 12px; }
 .timeline li.next .stop { box-shadow: 0 0 0 2px color-mix(in srgb, var(--on-surface) 16%, transparent), var(--shadow-2); }
 
@@ -746,6 +749,27 @@ dialog {
 .dialog-trip-title { font-size: 16.5px; line-height: 22px; font-weight: 600; }
 
 .manage-actions, .editor { display: grid; gap: 11px; margin-top: 16px; }
+
+/* 상태 메뉴 · 직접 입력 */
+.status-menu { display: grid; gap: 2px; margin-top: 14px; }
+.status-option {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  min-height: 42px; padding: 6px 4px; text-align: left;
+  border-bottom: 1px solid var(--outline-variant);
+}
+.status-option:last-child { border-bottom: 0; }
+.status-option .tag { font-size: 11px; padding: 3px 9px; }
+.status-option.custom { color: var(--secondary); font-size: 13px; font-weight: 600; padding-left: 8px; }
+.status-check { color: var(--secondary); font-size: 13px; font-weight: 700; }
+.status-none { font-size: 12px; color: var(--on-surface-variant); }
+.status-form .label-like { display: block; margin-bottom: 6px; color: var(--on-surface-variant); font-size: 13px; }
+.status-tone-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.status-form label.status-tone {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 8px 4px 5px; border: 1px solid var(--outline-variant);
+  border-radius: 8px; color: var(--on-surface); font-size: 13px;
+}
+.status-form label.status-tone input { width: 16px; height: 16px; margin: 0; accent-color: var(--secondary); }
 .editor label { display: grid; gap: 5px; color: var(--on-surface-variant); font-size: 13px; }
 .editor label.inline { display: flex; align-items: center; gap: 8px; color: var(--on-surface); }
 .editor label.inline input { width: 18px; height: 18px; }
@@ -2058,3 +2082,37 @@ html:has(.ai-wizard[open], .ai-sheet[open]) { overflow: hidden; }
 .bottomnav a.nav-needs-trip { opacity: .38; }
 /* AI 마법사: 외부 AI로 넘어간다는 한 줄 안내 */
 .ai-handoff { margin: 0 0 8px; color: var(--on-surface-variant); font-size: 12.5px; line-height: 18px; }
+
+/* ---- "AI에게 부탁" 다이얼로그 --------------------------------------- */
+#dialog-body .ai-ask { display: grid; gap: 10px; }
+#dialog-body .ai-ask p { margin: 0; }
+.ai-ask-group { display: grid; gap: 4px; }
+.ai-ask-group .meta, .ai-ask-hint { color: var(--on-surface-variant); font-size: 12.5px; line-height: 18px; }
+.ai-ask-input {
+  width: 100%; min-height: 96px; padding: 10px 12px; resize: vertical;
+  border: 1px solid var(--outline-variant); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--on-surface); font: inherit; font-size: max(16px, 1rem);
+}
+.ai-ask-actions { display: flex; gap: 8px; margin-top: 4px; }
+.ai-ask-actions > * { flex: 1; }
+.ai-ask-summary { font-weight: 600; }
+.ai-ask-list {
+  display: grid; gap: 8px; margin: 0; padding: 0; list-style: none;
+  max-height: min(46dvh, 360px); overflow: auto;
+}
+.ai-ask-row { padding: 8px 12px; border-radius: var(--radius-sm); background: var(--surface-container); }
+.ai-ask-row-head { display: flex; align-items: center; gap: 6px; }
+.ai-ask-badge {
+  padding: 1px 8px; border-radius: var(--radius-pill);
+  background: var(--surface-variant); color: var(--on-surface-variant);
+  font-size: 11px; font-weight: 700;
+}
+.ai-ask-badge--add { background: var(--secondary-container); color: var(--on-secondary-container); }
+.ai-ask-badge--remove { background: var(--surface-container-highest); }
+.ai-ask-badge--wish { background: var(--primary-container); color: var(--on-primary-container); }
+.ai-ask-when { color: var(--on-surface-variant); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+#dialog-body .ai-ask .ai-ask-title { margin-top: 2px; font-weight: 600; overflow-wrap: anywhere; }
+#dialog-body .ai-ask .ai-ask-field { margin-top: 2px; font-size: .875rem; line-height: 1.4; overflow-wrap: anywhere; }
+.ai-ask-field-label { color: var(--on-surface-variant); }
+.ai-ask-before { color: var(--on-surface-variant); text-decoration: line-through; }
+.ai-ask-after { font-weight: 600; }

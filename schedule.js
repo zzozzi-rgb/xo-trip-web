@@ -10,6 +10,109 @@ let spotsNearby = false;
 let snackTimer = null;
 const timeOrderPromptDays = new Set();
 
+// ---- 카드 상태 메뉴 (_status-spec.md) --------------------------------------
+const STATUS_PRESETS = [
+  { label: "필요", tone: "alert" },
+  { label: "예약 완료", tone: "positive" },
+  { label: "확정", tone: "positive" },
+  { label: "현장 대기", tone: "warn" },
+  { label: "취소", tone: "muted" },
+];
+const STATUS_TONES = [
+  { key: "alert", label: "알림" },
+  { key: "positive", label: "완료" },
+  { key: "info", label: "정보" },
+  { key: "warn", label: "주의" },
+  { key: "muted", label: "흐림" },
+];
+
+// 완료 체크와는 별개 — "완료"·"-"는 상태 표시로 쓰지 않는다.
+function statusOf(item) {
+  return item && item.status && item.status !== "-" && item.status !== "완료" ? item.status : "";
+}
+
+function statusTagHtml(item, toneOverride) {
+  const status = statusOf(item);
+  if (!status) return "";
+  const tone = toneOverride || item.statusTone || "none";
+  return `<button type="button" class="tag status-tag ${escape(tone)}" data-action="item-status" data-id="${escape(item.id)}" aria-label="상태 바꾸기: ${escape(status)}">${escape(status)}</button>`;
+}
+
+function openStatusMenu(itemId) {
+  const trip = activeTrip();
+  const item = trip ? itemsOf(trip).find(i => i.id === itemId) : null;
+  if (!item) return;
+  const current = statusOf(item);
+  showDialog("상태 바꾸기", `
+    <p class="meta">${escape(item.title || "일정")}</p>
+    <div class="status-menu">
+      ${STATUS_PRESETS.map(p => `<button type="button" class="status-option" data-action="item-status-set" data-id="${escape(item.id)}" data-value="${escape(p.label)}" data-tone="${p.tone}" aria-pressed="${current === p.label}">
+        <span class="tag ${p.tone}">${escape(p.label)}</span>
+        ${current === p.label ? `<span class="status-check" aria-hidden="true">✓</span>` : ""}
+      </button>`).join("")}
+      <button type="button" class="status-option" data-action="item-status-set" data-id="${escape(item.id)}" data-value="" data-tone="none" aria-pressed="${!current}">
+        <span class="status-none">상태 지우기</span>
+        ${!current ? `<span class="status-check" aria-hidden="true">✓</span>` : ""}
+      </button>
+      <button type="button" class="status-option custom" data-action="item-status-custom" data-id="${escape(item.id)}">직접 입력…</button>
+    </div>`);
+}
+
+function openStatusReservation(itemId, status, tone) {
+  const trip = activeTrip();
+  const item = trip ? itemsOf(trip).find(i => i.id === itemId) : null;
+  if (!item) return;
+  showDialog("예약 정보", `<form class="editor" data-form="item-status-reserve" data-id="${escape(item.id)}" data-status="${escape(status)}" data-tone="${escape(tone || "none")}">
+    <p class="meta">'${escape(status)}'로 바꾸고, 예약번호나 시간을 메모 앞에 적어 둘 수 있어요.</p>
+    <label>예약번호·시간 <small class="meta">선택</small>
+      <input name="note" maxlength="80" placeholder="예: 1234 5678 · 14:30">
+    </label>
+    <div class="detail-row">
+      <button type="submit" class="button button--primary">저장</button>
+      <button type="button" class="button button--outline" data-action="item-status-menu" data-id="${escape(item.id)}">뒤로</button>
+    </div>
+  </form>`);
+}
+
+function openStatusCustom(itemId) {
+  const trip = activeTrip();
+  const item = trip ? itemsOf(trip).find(i => i.id === itemId) : null;
+  if (!item) return;
+  const current = statusOf(item);
+  const tone = STATUS_TONES.some(t => t.key === item.statusTone) ? item.statusTone : "alert";
+  showDialog("상태 직접 입력", `<form class="editor status-form" data-form="item-status" data-id="${escape(item.id)}">
+    <label>상태 글자<input name="status" maxlength="20" value="${escape(current)}" placeholder="예: 예약 확인 중" required></label>
+    <div>
+      <span class="label-like">색</span>
+      <div class="status-tone-row">${STATUS_TONES.map(t => `<label class="status-tone">
+        <input type="radio" name="tone" value="${t.key}" ${t.key === tone ? "checked" : ""}>
+        <span class="tag ${t.key}">${t.label}</span>
+      </label>`).join("")}</div>
+    </div>
+    <div class="detail-row">
+      <button type="submit" class="button button--primary">저장</button>
+      <button type="button" class="button button--outline" data-action="item-status-menu" data-id="${escape(item.id)}">뒤로</button>
+    </div>
+  </form>`);
+}
+
+// status·statusTone 만 바꾸고 기존 저장·동기화(setItems)를 그대로 탄다.
+function applyItemStatus(itemId, status, tone, note = "") {
+  const trip = activeTrip();
+  if (!trip) return;
+  const items = itemsOf(trip);
+  const item = items.find(i => i.id === itemId);
+  if (!item) return;
+  const clean = String(status || "").trim();
+  const next = { ...item, status: clean, statusTone: clean ? (tone || "none") : "none" };
+  if (note) next.memo = "예약 완료: " + note + ". " + String(item.memo || "");
+  setItems(trip, model.updateItem(items, next));
+  closeDialog();
+  render();
+  if (detailId === item.id && $("#sheet").open) renderItemDetail();
+  toast(clean ? "상태를 바꿨어요" : "상태를 지웠어요");
+}
+
 // status "완료" 도 체크된 일정으로 본다 — 체크 원 하나만 완료 신호.
 function effectiveDone(trip) {
   const set = doneSet(trip);
@@ -79,7 +182,7 @@ function schedulePage(trip) {
   if (next) parts.push(nextHero(trip, next));
   parts.push(dayTabs(trip, items, dayIndex));
   parts.push(dayHeader(trip, dayIndex, dayItems, done));
-  parts.push(iconRow(trip));
+  parts.push(iconRow(trip, dayIndex));
   parts.push(kmlRow(trip, dayIndex));
   if (dayItems.length || editing) {
     parts.push(`<div class="schedule-add"><button type="button" class="button" data-action="new-item">${icon("add")} 일정 추가</button></div>`);
@@ -262,7 +365,7 @@ function labeledIcon(iconHtml, label, action, extra = "", filled = false) {
   </button>`;
 }
 
-function iconRow(trip) {
+function iconRow(trip, dayIndex) {
   if (editing) {
     return `<div class="icon-row labeled-row">
       ${trip.items?.length ? labeledIcon(restoreIcon(), "원본 복구", "restore-day") : ""}
@@ -276,6 +379,7 @@ function iconRow(trip) {
     ${labeledIcon(icon("group"), "일행 위치", "mates-locate")}
     ${labeledIcon(icon("flight"), "출국 준비", "offline-prep")}
     ${labeledIcon(icon("schedule"), "시간 정리", "recalc-day")}
+    ${labeledIcon(icon("auto_awesome"), "AI에게 부탁", "ai-ask", ` data-day="${dayIndex}"`)}
     ${labeledIcon(icon("edit"), "편집", "edit-toggle")}
   </div>`;
 }
@@ -379,7 +483,6 @@ function timeline(trip, dayItems, done, next) {
 }
 
 function timelineRow(trip, item, index, count, leg, isDone, cancelled, isNext, isRefund) {
-  const status = item.status && item.status !== "-" && item.status !== "완료" ? item.status : "";
   const tone = (isDone || cancelled) ? "muted" : (item.statusTone || "none");
   const cat = catLabel(trip, item.cat);
   const color = pinColor(item.cat, cat);
@@ -398,7 +501,7 @@ function timelineRow(trip, item, index, count, leg, isDone, cancelled, isNext, i
           ${item.isFixedTime ? `<span class="tag-pin" title="고정 시간">${icon("push_pin")}</span>` : ""}
           ${item.together ? `<span class="tag-pin" title="일행과 함께">${icon("group")}</span>` : ""}
           ${isRefund ? `<span class="tag info">면세 환급</span>` : ""}
-          ${status ? `<span class="tag ${escape(tone)}">${escape(status)}</span>` : ""}
+          ${statusTagHtml(item, tone)}
           ${editing ? "" : `<button type="button" class="stop-check" data-action="done" data-id="${escape(item.id)}" aria-pressed="${isDone}" aria-label="완료"><span aria-hidden="true">${isDone ? "✓" : ""}</span></button>`}
         </div>
         <button type="button" class="stop-title" data-action="item-detail" data-id="${escape(item.id)}" style="${cancelled ? "text-decoration:line-through;color:var(--on-surface-variant)" : ""}">${escape(item.title)}</button>
@@ -487,7 +590,7 @@ function renderItemDetail() {
       <div class="detail-head">
         <span class="detail-time">${escape(item.time || "—")}</span>
         <span class="detail-meta">${item.durationMinutes}분 · ${escape(cat)}${item.isFixedTime ? " · 고정 시간" : ""}</span>
-        ${item.status && item.status !== "-" && item.status !== "완료" ? `<span class="tag ${escape(item.statusTone || "none")}">${escape(item.status)}</span>` : ""}
+        ${statusTagHtml(item) || `<button type="button" class="status-empty" data-action="item-status" data-id="${escape(item.id)}" aria-label="상태 넣기">상태 넣기</button>`}
       </div>
       ${showCost ? `<div class="detail-cost"><span class="amount">${escape(money(item.cost, trip))}</span>${krw(item.cost, trip) ? `<span class="meta">${escape(krw(item.cost, trip))}</span>` : ""}</div>` : ""}
       ${item.route ? `<div class="detail-kicker">이동</div>${String(item.route).split("\n").filter(l => l.trim()).map(l => `<div class="detail-route-line"><span class="meta">·</span><span>${escape(stripEmojiLocal(l))}</span></div>`).join("")}` : ""}

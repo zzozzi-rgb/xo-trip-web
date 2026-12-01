@@ -1705,6 +1705,18 @@ async function exportMateJson() {
 
 function handleSubmit(kind, form) {
   const trip = activeTrip();
+  if (kind === "item-status") {
+    const v = new FormData(form);
+    const status = String(v.get("status") || "").trim();
+    if (!status) return;
+    applyItemStatus(form.dataset.id, status, String(v.get("tone") || "none"));
+    return;
+  }
+  if (kind === "item-status-reserve") {
+    const note = String(new FormData(form).get("note") || "").trim();
+    applyItemStatus(form.dataset.id, form.dataset.status || "", form.dataset.tone || "none", note);
+    return;
+  }
   if (kind === "trip") {
     const v = new FormData(form);
     const place = v.get("place").trim();
@@ -1857,6 +1869,7 @@ document.addEventListener("click", async event => {
     case "ai-target": setAiTarget(btn.dataset.key); renderManagerSheet(); break;
     case "ai-send-current": sendToAi(currentJsonText(), `일정 ${trip ? itemsOf(trip).length : 0}건을`); break;
     case "ai-apply-clipboard": aiWizard.paste(); break;
+    case "ai-ask": XO_AI_ASK.open(Number(btn.dataset.day) || null); break;
     case "ai-undo": restoreUndo(); break;
     case "import-overwrite": importChoice("overwrite"); break;
     case "import-addnew": importChoice("addnew"); break;
@@ -1887,6 +1900,15 @@ document.addEventListener("click", async event => {
     case "item-up": moveItem(btn.dataset.id, -1); break;
     case "item-down": moveItem(btn.dataset.id, 1); break;
     case "done": toggleDone(btn.dataset.id); break;
+    case "item-status": openStatusMenu(btn.dataset.id); break;
+    case "item-status-set": {
+      const status = btn.dataset.value || "";
+      if (status === "예약 완료" || status === "확정") openStatusReservation(btn.dataset.id, status, btn.dataset.tone);
+      else applyItemStatus(btn.dataset.id, status, btn.dataset.tone);
+      break;
+    }
+    case "item-status-custom": openStatusCustom(btn.dataset.id); break;
+    case "item-status-menu": openStatusMenu(btn.dataset.id); break;
     case "checklist": toggleChecklist(btn.dataset.key); break;
     case "spot-filter": spotFilter = Number(btn.dataset.index); render(); break;
     case "shop-tab": shopTab = btn.dataset.tab; render(); break;

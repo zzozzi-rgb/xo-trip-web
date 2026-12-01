@@ -678,6 +678,12 @@ const aiWizard = (() => {
   async function paste(mode = pending ? "new" : "edit") {
     let raw = "";
     try { raw = await navigator.clipboard.readText(); } catch {}
+    // "AI에게 부탁" 답(패치)이면 일정 전체를 덮어쓰지 않고 바뀌는 것만 미리보기로 보낸다.
+    if (globalThis.XO_AI_PATCH?.isPatch(raw)) {
+      if (sheet?.open) dismissSheet();
+      globalThis.XO_AI_ASK?.previewRaw(raw);
+      return;
+    }
     if (!raw.trim() || isAiPrompt(raw)) { openPaste(mode); return; }
     try { preview(parse(raw, mode), mode, raw, "clipboard"); }
     catch { openPaste(mode, raw, true); }
