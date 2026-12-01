@@ -320,17 +320,20 @@ const aiWizard = (() => {
     const signedIn = !!(globalThis.XO_CLOUD && XO_CLOUD.session());
     const sendAction = button("send", target.url ? `${target.label}로 보내기` : "요청 문구 복사하기",
       signedIn ? "ai-outline" : "ai-primary", target.url ? "open_in_new" : "content_copy");
-    // 로그인돼 있으면 주 버튼이 서버 '바로 만들기', 복사 방식은 아래 작은 보조 버튼으로 남긴다(규격 5장).
-    const actions = signedIn
-      ? `<div class="ai-step-actions">${previous}${button("direct", "바로 만들기", "ai-primary")}</div>
-        <div class="ai-step-actions">${sendAction}</div>`
-      : `<div class="ai-step-actions">${previous}${sendAction}</div>
-        <p class="ai-handoff" style="margin:6px 0 0">로그인하면 버튼 하나로 바로 만들어요</p>`;
-    footer.innerHTML = `<details class="ai-target"><summary>사용할 AI · ${target.label}${icon("chevron_down")}</summary>
+    const details = summary => `<details class="ai-target"><summary>${summary}${icon("chevron_down")}</summary>
       <div class="ai-target-list">${AI_TARGETS.map(t => `<button type="button" data-ai="target" data-key="${t.key}" aria-pressed="${t.key === target.key}">
-        ${t.label}${t.key === target.key ? icon("check") : ""}</button>`).join("")}</div></details>
-      <p class="ai-handoff" id="ai-send-hint"${formReady() ? " hidden" : ""}>여행지와 날짜를 입력하면 AI에 보낼 수 있어요. 날짜가 정해지지 않았다면 ‘아직 미정’을 선택하세요.</p>
-      ${actions}`;
+        ${t.label}${t.key === target.key ? icon("check") : ""}</button>`).join("")}</div></details>`;
+    const sendHint = `<p class="ai-handoff" id="ai-send-hint"${formReady() ? " hidden" : ""}>여행지와 날짜를 입력하면 AI에 보낼 수 있어요. 날짜가 정해지지 않았다면 ‘아직 미정’을 선택하세요.</p>`;
+    // 로그인돼 있으면 주 버튼은 서버 'AI에게 보내기', 다른 AI 앱으로 넘기는 방식은 아래 보조 영역으로 남긴다(규격 5장).
+    footer.innerHTML = signedIn
+      ? `<div class="ai-step-actions">${previous}${button("direct", "AI에게 보내기", "ai-primary")}</div>
+        ${sendHint}
+        ${details(`다른 AI 앱 · ${target.label}`)}
+        <div class="ai-step-actions">${sendAction}</div>`
+      : `${details(`사용할 AI · ${target.label}`)}
+        ${sendHint}
+        <div class="ai-step-actions">${previous}${sendAction}</div>
+        <p class="ai-handoff" style="margin:6px 0 0">로그인하면 버튼 하나로 바로 만들어요</p>`;
   }
 
   function showForm(index = step) {
@@ -451,7 +454,7 @@ const aiWizard = (() => {
           if (sheet.open && control.isConnected) preview(parse(raw, "received"), "received", raw, "file");
         } catch (error) {
           if (sheet.open && control.isConnected) {
-            sheet.querySelector(".ai-inline-error").textContent = file.size > 4 * 1024 * 1024 ?
+            sheet.querySelector(".ai-inline-error.ai-error").textContent = file.size > 4 * 1024 * 1024 ?
               "4MB 이하 일정 파일을 선택해 주세요." : "일정 파일을 읽을 수 없어요.";
           }
         } finally { control.value = ""; }
@@ -521,45 +524,91 @@ const aiWizard = (() => {
     return `AI 서버 오류예요. ${useSend}`;
   }
 
+  // 서버(ai-ask Edge Function) 한 번 호출 — 답 텍스트를 돌려주고, 실패하면 {status, code} 를 던진다.
+  async function callServer(promptText, signal) {
+    let token = "";
+    try { token = await XO_CLOUD.validToken(); } catch { token = ""; }
+    if (!token) throw { status: 401, code: "login" };
+    const res = await fetch(XO_CLOUD.SUPABASE_URL + "/functions/v1/ai-ask", {
+      method: "POST",
+      headers: {
+        apikey: XO_CLOUD.KEY,
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ prompt: promptText }),
+      signal,
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw { status: res.status, code: (data && data.error) || "" };
+    return (data && data.text) || "";
+  }
+
   async function direct() {
     if (sending || !validate()) return;
     sending = true;
     const directButton = wizard.querySelector("[data-ai=direct]");
     const directLabel = directButton?.querySelector("span");
+    const setLabel = value => { if (directLabel) directLabel.textContent = value; };
     if (directButton) {
       directButton.disabled = true;
-      if (directLabel) directLabel.textContent = "만드는 중… (1~2분)";
+      setLabel("AI가 만드는 중… (1~2분)");
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), DIRECT_TIMEOUT_MS);
     try {
-      let token = "";
-      try { token = await XO_CLOUD.validToken(); } catch { token = ""; }
-      if (!token) { toast("다시 로그인해 주세요"); return; }
-      const res = await fetch(XO_CLOUD.SUPABASE_URL + "/functions/v1/ai-ask", {
-        method: "POST",
-        headers: {
-          apikey: XO_CLOUD.KEY,
-          Authorization: "Bearer " + token,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ prompt: prompt() }),
-        signal: controller.signal,
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) { toast(directError(res.status, data && data.error)); return; }
-      const raw = (data && data.text) || "";
-      try { preview(parse(raw, "new"), "new", raw, "server"); }
-      catch { toast(`AI 답을 읽지 못했어요. 다시 해 보거나 ‘${currentAiTarget().label}로 보내기’를 써 주세요`); }
-    } catch {
-      // 시간 초과(AbortError)·연결 실패 모두 같은 안내.
-      toast(directError(0, "timeout"));
+      let raw;
+      try {
+        raw = await callServer(prompt(), controller.signal);
+      } catch (error) {
+        // 시간 초과(AbortError)·연결 실패·서버 오류 모두 directError 로 안내.
+        toast(error && typeof error === "object" && "status" in error ?
+          directError(error.status, error.code) : directError(0, "timeout"));
+        return;
+      }
+      let result;
+      try { result = parse(raw, "new"); }
+      catch {
+        toast(`AI 답을 읽지 못했어요. 다시 해 보거나 ‘${currentAiTarget().label}로 보내기’를 써 주세요`);
+        return;
+      }
+      // 걸린 일정이 남아 있으면 고치기 요청을 다시 보낸다(첫 답 포함 최대 3번).
+      const check = globalThis.XO_AI_CHECK;
+      let calls = 1;
+      while (check && calls < 3) {
+        const flagged = check.flaggedItems(result.data.items);
+        if (!flagged.length) break;
+        setLabel(`확인 필요 ${flagged.length}곳 다시 확인하는 중… (${calls + 1}/3)`);
+        let answer;
+        try {
+          answer = await callServer(check.fixTripPrompt({
+            place: clean(draft.place),
+            startDate: clean(draft.start),
+            endDate: clean(draft.end),
+          }, flagged), controller.signal);
+        } catch { break; }
+        let fixed;
+        try { fixed = JSON.parse(extractJson(answer)); } catch { break; }
+        if (!fixed || !Array.isArray(fixed.items)) break;
+        calls += 1;
+        // id 가 같은 일정은 AI 가 고친 객체로 통째로 바꾼다. 없는 id 는 무시.
+        const byId = new Map();
+        fixed.items.forEach(item => {
+          if (item && typeof item === "object" && item.id != null) byId.set(String(item.id), item);
+        });
+        result.data.items = result.data.items.map(item =>
+          (item && byId.get(String(item.id))) || item);
+        result.data.items.forEach(item => check.clearFlag(item));
+        const flaggedCount = check.flagItems(result.data.items, null, { newTrip: true });
+        result = { data: result.data, trip: model.parseTrip(result.data), flagged: flaggedCount };
+      }
+      preview(result, "new", raw, "server");
     } finally {
       clearTimeout(timer);
       sending = false;
       if (directButton && directButton.isConnected) {
         directButton.disabled = false;
-        if (directLabel) directLabel.textContent = "바로 만들기";
+        setLabel("AI에게 보내기");
       }
     }
   }
@@ -599,9 +648,13 @@ const aiWizard = (() => {
     if (mode === "received" && !Array.isArray(data?.items) && !Array.isArray(data?.days)) {
       throw new SyntaxError("일정 파일을 읽을 수 없어요.");
     }
+    // 적용 전에 좌표·거리·시간 겹침을 코드로 검사한다(지어낸 장소 걸러내기).
+    const flagged = globalThis.XO_AI_CHECK && data && Array.isArray(data.items)
+      ? globalThis.XO_AI_CHECK.flagItems(data.items, null, { newTrip: true })
+      : 0;
     const trip = model.parseTrip(data);
     if (mode !== "received" && !trip.items.length) throw new SyntaxError(formatError);
-    return { data, trip };
+    return { data, trip, flagged };
   }
 
   // AI answers usually wrap the JSON in prose and/or a ```json fence. Pull out the object:
@@ -643,10 +696,13 @@ const aiWizard = (() => {
         <span>${first ? `첫 일정 ${escape(joined([first.time, first.title], " "))}` : "예정된 일정 없음"}</span></li>`;
     }).join("");
     const title = mode === "received" ? "받은 일정 미리보기" : "AI가 만든 일정을 찾았어요";
+    const flaggedNote = result.flagged > 0
+      ? `<p class="ai-inline-error" role="status">확인 필요 ${result.flagged}곳 — 적용한 뒤 지도에서 확인해 주세요</p>`
+      : "";
     previewed = { ...result, mode, raw };
     showSheet(title, `<p class="ai-trip-name">${escape(trip.title)}</p>
       <p class="ai-sheet-meta">${escape(joined([trip.dateRange, `${days.size}일 · 일정 ${trip.items.length}건`]))}</p>`,
-      `<ul class="ai-day-list">${rows}</ul>`,
+      `${flaggedNote}<ul class="ai-day-list">${rows}</ul>`,
       `<p class="ai-inline-error ai-error" role="alert"></p>${button("apply", mode === "edit" ? "현재 일정에 적용" : "적용", "ai-primary")}
       ${mode === "new" ? button("retry", "다시 요청") : ""}${button("sheet-close", "닫기")}`,
       () => {
@@ -668,7 +724,7 @@ const aiWizard = (() => {
     if (mode === "edit") {
       if (!applyAiEdit(data, trip)) {
         control.disabled = false;
-        sheet.querySelector(".ai-inline-error").textContent = "일정을 저장하지 못했어요. 다시 시도해 주세요.";
+        sheet.querySelector(".ai-inline-error.ai-error").textContent = "일정을 저장하지 못했어요. 다시 시도해 주세요.";
         return;
       }
       sheetDismiss = null;
@@ -679,7 +735,7 @@ const aiWizard = (() => {
     try { created = importTripAsNew(data, { quiet: true }); } catch {}
     if (!created) {
       control.disabled = false;
-      sheet.querySelector(".ai-inline-error").textContent = "일정을 저장하지 못했어요. 다시 시도해 주세요.";
+      sheet.querySelector(".ai-inline-error.ai-error").textContent = "일정을 저장하지 못했어요. 다시 시도해 주세요.";
       return;
     }
     if (mode === "new") setPending(null);

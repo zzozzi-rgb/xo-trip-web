@@ -252,6 +252,7 @@ globalThis.XO_AI_PATCH = (() => {
       changes: [],
       removedIds: new Set(),
       addCount: 0,
+      addedItems: [],
     };
   }
 
@@ -367,7 +368,8 @@ globalThis.XO_AI_PATCH = (() => {
     ctx.addCount += 1;
     const at = insertIndexFor(ctx.items, day, time);
     ctx.items.splice(at, 0, item);
-    ctx.changes.push({ kind: "add", id: item.id, title, day, time, fields: [] });
+    // 변경 목록은 apply() 가 검사(flagItems) 뒤에 만든다 — 미리보기에 상태가 반영되도록.
+    ctx.addedItems.push(item);
   }
 
   function applyWish(entry, ctx) {
@@ -412,6 +414,8 @@ globalThis.XO_AI_PATCH = (() => {
     if (!isPatchObject(data)) return null;
 
     const ctx = buildContext(trip, items, wishes, nowMs);
+    // 검사 기준점은 패치 전 기존 일정 전체.
+    const existingItems = ctx.items.slice();
     // remove 에 있는 id 는 update 보다 먼저 표시해 둔다(같은 id 면 remove 우선).
     arr(data.remove).forEach(id => {
       if (typeof id === "string") ctx.removedIds.add(id);
@@ -420,6 +424,13 @@ globalThis.XO_AI_PATCH = (() => {
     arr(data.update).forEach(entry => applyUpdate(entry, ctx));
     arr(data.remove).forEach(id => applyRemove(id, ctx));
     arr(data.add).forEach(entry => applyAdd(entry, ctx));
+    // 새로 생긴 일정을 기존 일정 기준으로 검사한 뒤 add 변경 목록을 만든다.
+    const flagged = globalThis.XO_AI_CHECK && ctx.addedItems.length
+      ? globalThis.XO_AI_CHECK.flagItems(ctx.addedItems, existingItems, { newTrip: false })
+      : 0;
+    ctx.addedItems.forEach(item => {
+      ctx.changes.push({ kind: "add", id: item.id, title: text(item.title), day: item.day, time: item.time, fields: [] });
+    });
     arr(data.wish).forEach(entry => applyWish(entry, ctx));
 
     return {
@@ -427,6 +438,7 @@ globalThis.XO_AI_PATCH = (() => {
       wishes: ctx.wishes,
       changes: ctx.changes,
       summary: text(data.summary),
+      flagged,
     };
   }
 
@@ -496,10 +508,10 @@ globalThis.XO_AI_PATCH = (() => {
       .map(promptWish);
 
     const lines = [];
-    lines.push("[XO Trip 일정 수정 부탁]");
-    lines.push("아래 일정을 내 부탁대로 고쳐 줘. 바꿀 것만 JSON 하나로 답해. 설명 문장 없이, 코드 블록 하나에 JSON 만.");
+    lines.push("[XO Trip 일정 수정 요청]");
+    lines.push("아래 일정을 내 요청대로 고쳐 줘. 바꿀 것만 JSON 하나로 답해. 설명 문장 없이, 코드 블록 하나에 JSON 만.");
     lines.push("");
-    lines.push("부탁: " + text(request));
+    lines.push("요청: " + text(request));
     lines.push("");
     lines.push("답 형식:");
     lines.push('{"xo":"patch/1","summary":"무엇을 바꿨는지 한국어 한 줄","update":[{"id":"기존 id", 바꿀 필드만}],"add":[{새 일정}],"remove":["지울 id"],"wish":[{"id":"살 것 id","nameLocal":"현지어 상품명","note":"한 줄 설명"}]}');
@@ -510,7 +522,8 @@ globalThis.XO_AI_PATCH = (() => {
     lines.push("- 예약 상태: 필요=alert, 예약 완료·확정=positive, 현장 대기=warn, 취소=muted. 예약번호·시간은 memo 맨 앞에.");
     lines.push("- add 는 day, time, cat, title 필수. 새 장소엔 address 와 lat·lon 도.");
     lines.push("- together, togetherMates 는 건드리지 마.");
-    lines.push("- 부탁과 상관없는 일정은 고치지 마. 할 수 없는 부탁이면 update·add·remove 를 비우고 summary 에 이유를 써.");
+    lines.push("- 요청과 상관없는 일정은 고치지 마. 할 수 없는 요청이면 update·add·remove 를 비우고 summary 에 이유를 써.");
+    lines.push('- 지어내지 마. 실제로 있는 장소만 넣고, 새 장소의 이름·지점·주소·좌표·영업시간·가격은 검색으로 확인한 것만 써. 확인 못 한 add 는 status "확인 필요", statusTone "alert" 로 두고 memo 맨 앞에 무엇을 확인 못 했는지 써.');
     lines.push("");
 
     const place = text(safeTrip.place).trim();

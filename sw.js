@@ -1,7 +1,7 @@
 "use strict";
 
-const CACHE = "xo-trip-paper-v33";
-const FILES = ["./", "index.html", "app.js", "ai-wizard.js", "ai-patch.js", "ai-ask.js", "explore.js", "schedule.js", "shopping.js", "pass.js", "phrases.js", "phrase.js", "trip-model.js", "cloud.js", "cloud-ui.js", "auth.html", "auth-callback.js", "trips.js", "help.js", "style.css", "manifest.webmanifest", "icon.png"];
+const CACHE = "xo-trip-paper-v34";
+const FILES = ["./", "index.html", "app.js", "ai-wizard.js", "ai-check.js", "ai-patch.js", "ai-ask.js", "explore.js", "schedule.js", "shopping.js", "pass.js", "phrases.js", "phrase.js", "trip-model.js", "cloud.js", "cloud-ui.js", "auth.html", "auth-callback.js", "trips.js", "help.js", "style.css", "manifest.webmanifest", "icon.png"];
 const paths = new Set(FILES.map(file => new URL(file, self.registration.scope).pathname));
 
 self.addEventListener("install", event => {

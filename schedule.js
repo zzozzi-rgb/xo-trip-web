@@ -379,7 +379,7 @@ function iconRow(trip, dayIndex) {
     ${labeledIcon(icon("group"), "일행 위치", "mates-locate")}
     ${labeledIcon(icon("flight"), "출국 준비", "offline-prep")}
     ${labeledIcon(icon("schedule"), "시간 정리", "recalc-day")}
-    ${labeledIcon(icon("auto_awesome"), "AI에게 부탁", "ai-ask", ` data-day="${dayIndex}"`)}
+    ${labeledIcon(icon("auto_awesome"), "AI에게 요청", "ai-ask", ` data-day="${dayIndex}"`)}
     ${labeledIcon(icon("edit"), "편집", "edit-toggle")}
   </div>`;
 }
