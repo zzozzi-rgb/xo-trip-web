@@ -48,6 +48,15 @@ globalThis.XO_AI_ASK = (() => {
 
   function renderAsk(trip, days) {
     const target = currentAiTarget();
+    // 로그인돼 있으면 서버가 바로 받아 온다. 아니면 지금처럼 복사·붙여넣기.
+    const signedIn = !!(globalThis.XO_CLOUD && XO_CLOUD.session());
+    const hint = signedIn ? "" : `<p class="meta ai-ask-hint">로그인하면 버튼 하나로 바로 받아요</p>`;
+    const actions = signedIn
+      ? `<button type="button" class="button--primary" data-action="ai-ask-direct">바로 받기</button>
+        <button type="button" class="button--outline" data-action="ai-ask-send">AI 채팅으로 보내기</button>
+        <button type="button" class="button--outline" data-action="ai-ask-paste">${icon("content_paste")}AI 답 붙여넣기</button>`
+      : `<button type="button" class="button--primary" data-action="ai-ask-send">보내기</button>
+        <button type="button" class="button--outline" data-action="ai-ask-paste">${icon("content_paste")}AI 답 붙여넣기</button>`;
     showDialog("AI에게 부탁", `<div class="ai-ask">
       <div class="ai-ask-group">
         <p class="meta">범위</p>
@@ -59,10 +68,8 @@ globalThis.XO_AI_ASK = (() => {
       </div>
       <textarea class="ai-ask-input" rows="4" aria-label="부탁 내용" data-ai-ask-draft placeholder="${escape(PLACEHOLDER)}">${escape(draftText)}</textarea>
       <p class="meta ai-ask-hint">AI 답을 복사해서 돌아와 아래 ‘AI 답 붙여넣기’를 누르세요.</p>
-      <div class="ai-ask-actions">
-        <button type="button" class="button--primary" data-action="ai-ask-send">보내기</button>
-        <button type="button" class="button--outline" data-action="ai-ask-paste">${icon("content_paste")}AI 답 붙여넣기</button>
-      </div>
+      <div class="ai-ask-actions">${actions}</div>
+      ${hint}
     </div>`);
     draftInput()?.focus({ preventScroll: true });
   }
@@ -105,6 +112,74 @@ globalThis.XO_AI_ASK = (() => {
     }
     const prompt = XO_AI_PATCH.prompt(trip, itemsOf(trip), wishOf(trip), draftScope ?? null, draftText.trim());
     sendToAi(prompt, "부탁 문구");
+  }
+
+  // 로그인돼 있을 때: 중간 서버(ai-ask Edge Function)가 AI 답을 받아 온다.
+  // 규격: docs/review/ai-ask-server-spec-2026-12-01.md 3장
+  const DIRECT_TIMEOUT_MS = 70000;
+
+  function directErrorTitle(status, code) {
+    if (status === 401 || code === "login") return "다시 로그인해 주세요";
+    if (code === "user_limit") return "오늘은 여기까지 쓸 수 있어요 (하루 30번). 'AI 채팅으로 보내기'를 써 주세요";
+    if (code === "total_limit") return "오늘 서버 사용량이 다 찼어요. 'AI 채팅으로 보내기'를 써 주세요";
+    if (code === "too_long") return "일정이 너무 길어요. 하루만 골라 보내 주세요";
+    if (code === "timeout") return "AI 답이 늦어요. 잠시 후 다시 해 주세요";
+    return "AI 서버 오류예요. 'AI 채팅으로 보내기'를 써 주세요";
+  }
+
+  async function direct() {
+    const trip = currentTrip();
+    if (!trip) return;
+    keepDraft();
+    if (!draftText.trim()) {
+      toast("부탁 내용을 적어 주세요");
+      draftInput()?.focus({ preventScroll: true });
+      return;
+    }
+    const prompt = XO_AI_PATCH.prompt(trip, itemsOf(trip), wishOf(trip), draftScope ?? null, draftText.trim());
+
+    const button = document.querySelector("#dialog-body [data-action='ai-ask-direct']");
+    const label = button ? button.textContent : "";
+    if (button) { button.disabled = true; button.textContent = "받는 중…"; }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), DIRECT_TIMEOUT_MS);
+    try {
+      let token;
+      try {
+        token = await XO_CLOUD.validToken();
+      } catch {
+        toast("다시 로그인해 주세요");
+        return;
+      }
+      if (!token) { toast("다시 로그인해 주세요"); return; }
+
+      const res = await fetch(XO_CLOUD.SUPABASE_URL + "/functions/v1/ai-ask", {
+        method: "POST",
+        headers: {
+          apikey: XO_CLOUD.KEY,
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ prompt }),
+        signal: controller.signal,
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok) {
+        previewRaw((data && data.text) || "");
+        return;
+      }
+      toast(directErrorTitle(res.status, data && data.error));
+    } catch {
+      // 시간 초과(AbortError)·연결 실패 모두 같은 안내.
+      toast("AI 답이 늦어요. 잠시 후 다시 해 주세요");
+    } finally {
+      clearTimeout(timer);
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = label;
+      }
+    }
   }
 
   // ---- 2. AI 답 붙여넣기 ---------------------------------------------------
@@ -220,6 +295,7 @@ globalThis.XO_AI_ASK = (() => {
       case "ai-ask-scope": pickScope(button); break;
       case "ai-ask-target": pickTarget(button); break;
       case "ai-ask-send": send(); break;
+      case "ai-ask-direct": direct(); break;
       case "ai-ask-paste": pasteAndPreview(); break;
       case "ai-ask-manual-preview": manualPreview(); break;
       case "ai-ask-back": open(null); break;
@@ -232,5 +308,5 @@ globalThis.XO_AI_ASK = (() => {
     if (input) draftText = input.value;
   });
 
-  return { open, pasteAndPreview, previewRaw };
+  return { open, pasteAndPreview, previewRaw, direct };
 })();
