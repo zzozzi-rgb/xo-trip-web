@@ -353,9 +353,100 @@ globalThis.XO_PHRASES = (() => {
     return ordered.filter((s, i) => ordered.indexOf(s) === i);
   }
 
+  // ---- 만든 팩 (서버 mode "phrases") ---------------------------------------
+  // 저장: localStorage "xo-trip-phrase-pack-<code>" = 서버 답 JSON 원문. 같은 언어면 여행이
+  // 달라도 다시 쓴다. 규격 4장 검사를 통과하지 못한 답은 저장하지 않는다.
+  const MADE_PACK_PREFIX = "xo-trip-phrase-pack-";
+  const MADE_GROUP_KEYS = ["restaurant", "shop", "stay", "move", "basic", "emergency"];
+  const MADE_GROUPS_MIN = 3;
+  const MADE_CARDS_MIN = 15;
+  const MADE_CARDS_PER_GROUP_MAX = 10;
+
+  const packKey = code => String(code || "").trim().toLowerCase();
+  const cleanText = value => (typeof value === "string" ? value.trim() : "");
+
+  // 서버 답(JSON 문자열 또는 객체)을 내장 팩과 같은 모양으로 바꾼다.
+  // 통과하지 못하면 null — languageCode 가 다르거나, 카드가 있는 묶음 3개·전체 15장에 못 미치면.
+  function parseMadePack(raw, code, fallbackLabel) {
+    const key = packKey(code);
+    if (!key) return null;
+    let value = raw;
+    if (typeof value === "string") {
+      const textValue = value.trim();
+      const first = textValue.indexOf("{");
+      const last = textValue.lastIndexOf("}");
+      if (first < 0 || last <= first) return null;
+      const json = textValue.slice(first, last + 1);
+      try { value = JSON.parse(json); } catch (error) { return null; }
+    }
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    if (packKey(value.languageCode) !== key) return null;
+
+    const source = value.groups && typeof value.groups === "object" ? value.groups : {};
+    const groups = {};
+    let cardCount = 0;
+    MADE_GROUP_KEYS.forEach(situation => {
+      const list = Array.isArray(source[situation]) ? source[situation] : [];
+      const cards = [];
+      for (const entry of list) {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+        const line = cleanText(entry.line);
+        const korean = cleanText(entry.korean);
+        if (!line || !korean) continue;
+        cards.push({
+          title: cleanText(entry.title),
+          japanese: line,
+          korean,
+          reading: cleanText(entry.reading),
+        });
+        if (cards.length >= MADE_CARDS_PER_GROUP_MAX) break;
+      }
+      if (cards.length) {
+        groups[situation] = cards;
+        cardCount += cards.length;
+      }
+    });
+
+    if (Object.keys(groups).length < MADE_GROUPS_MIN || cardCount < MADE_CARDS_MIN) return null;
+    const label = cleanText(value.label) || cleanText(fallbackLabel) || key;
+    return {
+      code: key,
+      label,
+      native: cleanText(value.native) || label,
+      locale: cleanText(value.locale) || key,
+      reservation: null,
+      labels: GENERIC_LABELS,
+      groups,
+    };
+  }
+
+  function madePack(code) {
+    const key = packKey(code);
+    if (!key) return null;
+    let raw = null;
+    try { raw = localStorage.getItem(MADE_PACK_PREFIX + key); } catch (error) { return null; }
+    return raw ? parseMadePack(raw, key) : null;
+  }
+
+  // 검사를 통과하면 원문 그대로 저장하고 팩을 돌려준다. 실패하면 null.
+  function saveMadePack(raw, code, fallbackLabel) {
+    const key = packKey(code);
+    if (!key) return null;
+    const pack = parseMadePack(raw, key, fallbackLabel);
+    if (!pack) return null;
+    const text = typeof raw === "string" ? raw : JSON.stringify(raw);
+    try {
+      localStorage.setItem(MADE_PACK_PREFIX + key, text);
+    } catch (error) {
+      return null;
+    }
+    return pack;
+  }
+
+  // 내장 팩이 먼저, 없으면 저장해 둔 만든 팩.
   function of(code) {
-    const key = String(code || "").trim().toLowerCase();
-    return packs[key] || null;
+    const key = packKey(code);
+    return packs[key] || madePack(key) || null;
   }
 
   function has(code) {
@@ -377,7 +468,7 @@ globalThis.XO_PHRASES = (() => {
 
   // 지금 상황에 맞는 문장들 — 상황에 맞는 것부터, 마지막에 '어디서나'.
   function focused(code, situations, name, noReservation) {
-    const pack = packs[String(code || "").toLowerCase()] || packs.ja;
+    const pack = of(code) || packs.ja;
     const picked = (situations || [])
       .filter(s => (pack.groups[s] || []).length)
       .filter((s, i, a) => a.indexOf(s) === i);
@@ -493,7 +584,9 @@ globalThis.XO_PHRASES = (() => {
       entries.push({ item, q, title, address: String(item.address || "").trim() });
     }
     if (entries.length < 3) return [];
-    const t = PLACE_TEMPLATES[String(code || "").toLowerCase()] || PLACE_TEMPLATES.en;
+    // 내장 팩에 있는 언어만 장소 카드를 만든다. 만든 팩 언어에 영어 문장을 섞지 않는다.
+    const t = PLACE_TEMPLATES[String(code || "").toLowerCase()];
+    if (!t) return [];
     const out = [];
     const seen = new Set();
     for (const { item, q, title, address } of entries) {
@@ -538,6 +631,9 @@ globalThis.XO_PHRASES = (() => {
     tripPlaceCards,
     packs,
     of,
+    madePack,
+    parseMadePack,
+    saveMadePack,
     has,
     situationOrder,
     situationLabels: SITUATION_LABELS,

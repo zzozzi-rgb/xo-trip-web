@@ -449,10 +449,70 @@ function updateTopbar(name, trip) {
   globalThis.XO_CLOUD_UI?.refreshAccount?.();
 }
 
+// ---- 회화 카드 자동 만들기 (규격 docs/review/phrase-packs-spec-2026-12-02.md 3장) ----------
+// 로그인한 상태로 내장 팩이 없는 언어의 여행을 열면 서버 mode "phrases" 로 한 번 만들어 저장한다.
+// 언어별로 한 번만 돈다(진행 중이면 같은 작업을 쓴다). 실패하면 하루 뒤에 다시 — 버튼을 누르면 바로 다시.
+const phraseBuilds = new Map();
+const PHRASE_FAILED_KEY = "xo-trip-phrase-pack-failed-";
+const PHRASE_RETRY_MS = 24 * 60 * 60 * 1000;
+
+function phraseBuilding(code) {
+  return phraseBuilds.has(String(code || "").toLowerCase());
+}
+
+function ensurePhrasePack(trip, force = false) {
+  if (!trip || !globalThis.XO_PHRASES || !globalThis.XO_AI_CALL) return null;
+  const code = model.languageOf(trip);
+  if (!code || XO_PHRASES.of(code) || !phraseLoggedIn()) return null;
+  if (phraseBuilds.has(code)) return phraseBuilds.get(code);
+  if (!force) {
+    let failedAt = 0;
+    try { failedAt = Number(localStorage.getItem(PHRASE_FAILED_KEY + code)) || 0; } catch (error) {}
+    if (failedAt && Date.now() - failedAt < PHRASE_RETRY_MS) return null;
+  }
+  const label = model.languageLabel(trip);
+  const place = String(trip.place || "").trim() || String(trip.title || "").trim();
+  const job = XO_AI_CALL.call("phrases", { languageCode: code, languageName: label, place }, "", {})
+    .then(raw => {
+      const pack = XO_PHRASES.saveMadePack(raw, code, label);
+      if (!pack) throw { status: 0, code: "pack" };
+      try { localStorage.removeItem(PHRASE_FAILED_KEY + code); } catch (error) {}
+      return pack;
+    }, error => {
+      try { localStorage.setItem(PHRASE_FAILED_KEY + code, String(Date.now())); } catch (e) {}
+      throw error;
+    })
+    .finally(() => phraseBuilds.delete(code));
+  phraseBuilds.set(code, job);
+  // 기다리는 번역 시트가 열려 있으면 결과에 맞춰 바꾼다.
+  const waiting = () => document.querySelector("#sheet-body [data-phrase-wait]");
+  job.then(pack => {
+    if (waiting() && activeTrip() === trip) renderPhraseSheet(trip, pack);
+  }, error => {
+    if (!waiting() || activeTrip() !== trip) return;
+    phraseBuildError = error && error.code && error.code !== "pack"
+      ? XO_AI_CALL.message(error.code)
+      : "회화 카드를 만들지 못했어요. 다시 시도해 주세요";
+    renderTranslationSheet(trip);
+  });
+  return job;
+}
+
+// [다시 시도] 버튼 — 하루 기다리지 않고 바로 다시 만든다.
+function buildPhrasePack() {
+  const trip = activeTrip();
+  if (!trip) return;
+  phraseBuildError = "";
+  ensurePhrasePack(trip, true);
+  renderTranslationSheet(trip);
+}
+
 function render() {
   const trip = activeTrip();
   // 일정이 바뀌면 다음 render 때 살 것 후보가 자동으로 따라온다.
   if (trip) syncWishFromSchedule(trip);
+  // 내장 팩이 없는 언어면 회화 카드를 뒤에서 한 번 만들어 둔다(여행을 만들거나 열 때).
+  if (trip) ensurePhrasePack(trip);
   let name = route();
   if (!trip && name !== "explore") {
     name = "explore";
@@ -512,40 +572,9 @@ function helpTopicsHtml(topics) {
     ${(t.notes || []).map(n => `<p class="note"><b>${escape(n.label)}</b> ${bold(n.text)}</p>`).join("")}</div></details>`).join("");
 }
 
-// 여행지 이름 → 통화·시간대·회화 언어. 새 여행을 만들 때 여행지를 쓰면 자동으로 채운다.
-const DESTINATIONS = [
-  [/도쿄|오사카|교토|후쿠오카|삿포로|오키나와|나고야|요코하마|고베|나라|홋카이도|일본|tokyo|osaka|kyoto|japan/i, "JPY", "Asia/Tokyo", "ja"],
-  [/방콕|치앙마이|푸켓|파타야|끄라비|태국|bangkok|thailand|phuket/i, "THB", "Asia/Bangkok", "th"],
-  [/다낭|하노이|호치민|나트랑|푸꾸옥|베트남|danang|hanoi|vietnam/i, "VND", "Asia/Ho_Chi_Minh", "vi"],
-  [/타이베이|타이완|대만|가오슝|taipei|taiwan/i, "TWD", "Asia/Taipei", "zh"],
-  [/마카오|macau/i, "MOP", "Asia/Macau", "zh"],
-  [/홍콩|hong ?kong/i, "HKD", "Asia/Hong_Kong", "zh"],
-  [/상하이|베이징|칭다오|중국|shanghai|beijing|china/i, "CNY", "Asia/Shanghai", "zh"],
-  [/싱가포르|singapore/i, "SGD", "Asia/Singapore", "en"],
-  [/세부|마닐라|보라카이|보홀|필리핀|cebu|manila|philippines/i, "PHP", "Asia/Manila", "en"],
-  [/쿠알라룸푸르|코타키나발루|말레이시아|kuala lumpur|malaysia/i, "MYR", "Asia/Kuala_Lumpur", "en"],
-  [/발리|bali/i, "IDR", "Asia/Makassar", "en"],
-  [/자카르타|인도네시아|jakarta|indonesia/i, "IDR", "Asia/Jakarta", "en"],
-  [/파리|니스|프랑스|paris|france/i, "EUR", "Europe/Paris", "fr"],
-  [/로마|밀라노|피렌체|베네치아|이탈리아|rome|italy/i, "EUR", "Europe/Rome", "en"],
-  [/바르셀로나|마드리드|스페인|barcelona|madrid|spain/i, "EUR", "Europe/Madrid", "en"],
-  [/베를린|뮌헨|독일|berlin|germany/i, "EUR", "Europe/Berlin", "en"],
-  [/런던|영국|london|england|uk\b/i, "GBP", "Europe/London", "en"],
-  [/취리히|인터라켄|스위스|zurich|switzerland/i, "CHF", "Europe/Zurich", "en"],
-  [/하와이|호놀룰루|hawaii|honolulu/i, "USD", "Pacific/Honolulu", "en"],
-  [/괌|사이판|guam|saipan/i, "USD", "Pacific/Guam", "en"],
-  [/뉴욕|보스턴|워싱턴|new york/i, "USD", "America/New_York", "en"],
-  [/엘에이|LA\b|로스앤젤레스|샌프란시스코|라스베이거스|시애틀|los angeles|san francisco|las vegas/i, "USD", "America/Los_Angeles", "en"],
-  [/시드니|멜버른|호주|sydney|melbourne|australia/i, "AUD", "Australia/Sydney", "en"],
-  [/토론토|toronto/i, "CAD", "America/Toronto", "en"],
-  [/밴쿠버|캐나다|vancouver|canada/i, "CAD", "America/Vancouver", "en"],
-  [/제주|서울|부산|강릉|경주|여수|한국|korea|seoul/i, "KRW", "Asia/Seoul", "ko"],
-];
+// 여행지 이름 → 통화·시간대·회화 언어. 표는 trip-model.js 한 곳에만 둔다.
 function destinationOf(place) {
-  const p = String(place || "").trim();
-  if (!p) return null;
-  const hit = DESTINATIONS.find(([re]) => re.test(p));
-  return hit ? { currency: hit[1], timezone: hit[2], languageCode: hit[3] } : null;
+  return model.destinationOf(place);
 }
 
 function openNewTrip() {
@@ -1777,6 +1806,7 @@ document.addEventListener("click", async event => {
   const trip = activeTrip();
   switch (action) {
     case "phrases": openPhrases(); break;
+    case "phrase-build": buildPhrasePack(); break;
     case "help": openHelp(); break;
     case "manage": openManage(); break;
     case "new-trip-ai": aiWizard.open(); break;

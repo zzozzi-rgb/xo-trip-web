@@ -152,9 +152,12 @@ function openPhrases(focusItemId) {
   const trip = activeTrip();
   if (!trip) return;
   phraseFocusId = focusItemId || null;
+  phraseBuildError = "";
   phraseAllOpen = false;
   const pack = globalThis.XO_PHRASES ? globalThis.XO_PHRASES.of(model.languageOf(trip)) : null;
   if (!pack) {
+    // 아직 안 만들었으면 지금 만들기 시작한다(실패한 지 하루가 안 됐으면 버튼으로 다시).
+    if (typeof ensurePhrasePack === "function") ensurePhrasePack(trip);
     renderTranslationSheet(trip);
   } else {
     renderPhraseSheet(trip, pack);
@@ -289,9 +292,39 @@ function translateUrl(text, target) {
     "&op=translate&text=" + encodeURIComponent(text);
 }
 
+let phraseBuildError = "";
+
+
+function phraseLoggedIn() {
+  const cloud = globalThis.XO_CLOUD;
+  try {
+    return !!(cloud && typeof cloud.session === "function" && cloud.session());
+  } catch (error) {
+    return false;
+  }
+}
+
+// 팩이 없는 여행의 번역 시트. 제목은 "{언어이름} · 번역", 대상 언어는 여행 언어(비면 en).
 function renderTranslationSheet(trip) {
-  const label = model.languageLabel(trip);
-  const code = model.languageOf(trip) || "en";
+  const code = model.languageOf(trip);
+  const target = code || "en";
+  const label = code ? model.languageLabel(trip) : "영어";
+  const canBuild = !!code && !(globalThis.XO_PHRASES && globalThis.XO_PHRASES.of(code));
+  const loggedIn = phraseLoggedIn();
+  let build = "";
+  const building = canBuild && typeof phraseBuilding === "function" && phraseBuilding(code);
+  if (building) {
+    build = `<div class="sheet-pad" data-phrase-wait>
+      <button type="button" class="button button--primary" disabled>${escape(label)} 회화 카드 만드는 중… (20초쯤)</button>
+    </div>`;
+  } else if (canBuild && loggedIn) {
+    build = `<div class="sheet-pad">
+      <button type="button" class="button button--primary" data-action="phrase-build">${phraseBuildError ? "다시 시도" : `${escape(label)} 회화 카드 만들기`}</button>
+      ${phraseBuildError ? `<p class="meta" role="alert" style="color:var(--error)">${escape(phraseBuildError)}</p>` : ""}
+    </div>`;
+  } else if (canBuild) {
+    build = `<p class="meta sheet-pad">로그인하면 ${escape(label)} 회화 카드를 만들어 드려요</p>`;
+  }
   const hints = [
     "이 주소로 가 주세요",
     "예약한 이름으로 왔습니다",
@@ -302,21 +335,22 @@ function renderTranslationSheet(trip) {
   $("#sheet-body").innerHTML = `
     <div class="phrase-head">
       <div class="phrase-head-text">
-        <h2 id="sheet-title">현지어 · ${escape(code === "en" ? "영어" : label)}</h2>
-        <p class="meta">한국어로 적으면 ${escape(code === "en" ? "영어" : label)}로 번역할 수 있어요.</p>
+        <h2 id="sheet-title">${escape(label)} · 번역</h2>
+        <p class="meta">한국어로 적으면 ${escape(label)}로 번역할 수 있어요.</p>
       </div>
       <button type="button" class="sheet-close" data-action="sheet-close" aria-label="닫기">${icon("close")}</button>
     </div>
+    ${build}
     <div class="sheet-pad">
       <textarea class="phrase-input" data-translation-input rows="3" maxlength="180" aria-label="번역할 문장" placeholder="예: 이 주소로 가 주세요"></textarea>
       <div class="phrase-input-actions">
-        <button type="button" class="button--primary" data-action="translation-open" data-target="${escape(code)}">${icon("translate")}번역 열기</button>
+        <button type="button" class="button--primary" data-action="translation-open" data-target="${escape(target)}">${icon("translate")}번역 열기</button>
         <button type="button" class="button--outline" data-action="translation-copy">복사</button>
       </div>
     </div>
     ${phraseSection("자주 쓰는 한 줄", "")}
     <div class="phrase-hints">${hints.map(h => `<button type="button" class="phrase-hint" data-action="translation-hint" data-text="${escape(h)}">${escape(h)}</button>`).join("")}</div>
-    <p class="meta sheet-pad">구글 번역에서 한국어를 ${escape(code === "en" ? "영어" : label)}로 번역해요. 오프라인에서는 복사한 문장을 번역 앱에 붙여넣으세요.</p>`;
+    <p class="meta sheet-pad">오프라인에서는 복사한 문장을 번역 앱에 붙여넣으세요.</p>`;
 }
 
 // ---- 예약자명 대화상자 -----------------------------------------------------

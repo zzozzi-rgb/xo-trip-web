@@ -107,6 +107,8 @@ globalThis.XO_MODEL = (() => {
       case "HKD": return "HK$";
       case "CAD": return "C$";
       case "CHF": return "CHF";
+      case "CZK": return "Kč";
+      case "TRY": return "₺";
       case "MYR": return "RM";
       case "IDR": return "Rp";
       case "MOP": return "MOP$";
@@ -133,6 +135,8 @@ globalThis.XO_MODEL = (() => {
       case "AUD": return "호주달러";
       case "CAD": return "캐나다달러";
       case "CHF": return "프랑";
+      case "CZK": return "코루나";
+      case "TRY": return "리라";
       case "KRW": return "원";
       default: return "";
     }
@@ -477,6 +481,12 @@ globalThis.XO_MODEL = (() => {
       sources: text(raw.sources),
       extra: {},
     };
+
+    // languageCode 가 비어 있으면 여행지 표로 채워 저장한다(규격 1장).
+    if (!trip.languageCode) {
+      const destination = destinationOf(`${trip.place} ${trip.title}`);
+      if (destination) trip.languageCode = destination.languageCode;
+    }
 
     // 모르는 키는 그대로 보존해 내보낼 때 다시 넣는다.
     const known = new Set([
@@ -1225,32 +1235,66 @@ globalThis.XO_MODEL = (() => {
 
   // ---- Trip.kt 표시 도우미 -------------------------------------------------
 
+  // 여행지 이름 → 통화·시간대·회화 언어. 앱 data/Destinations.kt 와 같은 표(하나만 둔다).
+  // 새 여행을 만들 때와, languageCode 가 빈 여행을 읽을 때 쓴다.
+  const DESTINATIONS = [
+    [/도쿄|오사카|교토|후쿠오카|삿포로|오키나와|나고야|요코하마|고베|나라|홋카이도|일본|tokyo|osaka|kyoto|japan/i, "JPY", "Asia/Tokyo", "ja"],
+    [/방콕|치앙마이|푸켓|파타야|끄라비|태국|bangkok|thailand|phuket/i, "THB", "Asia/Bangkok", "th"],
+    [/다낭|하노이|호치민|나트랑|푸꾸옥|베트남|danang|hanoi|vietnam/i, "VND", "Asia/Ho_Chi_Minh", "vi"],
+    [/타이베이|타이완|대만|가오슝|taipei|taiwan/i, "TWD", "Asia/Taipei", "zh"],
+    [/마카오|macau/i, "MOP", "Asia/Macau", "zh"],
+    [/홍콩|hong ?kong/i, "HKD", "Asia/Hong_Kong", "zh"],
+    [/상하이|베이징|칭다오|중국|shanghai|beijing|china/i, "CNY", "Asia/Shanghai", "zh"],
+    [/싱가포르|singapore/i, "SGD", "Asia/Singapore", "en"],
+    [/세부|마닐라|보라카이|보홀|필리핀|cebu|manila|philippines/i, "PHP", "Asia/Manila", "en"],
+    [/쿠알라룸푸르|코타키나발루|말레이시아|kuala lumpur|malaysia/i, "MYR", "Asia/Kuala_Lumpur", "ms"],
+    [/발리|bali/i, "IDR", "Asia/Makassar", "id"],
+    [/자카르타|인도네시아|jakarta|indonesia/i, "IDR", "Asia/Jakarta", "id"],
+    [/파리|니스|프랑스|paris|france/i, "EUR", "Europe/Paris", "fr"],
+    [/로마|밀라노|피렌체|베네치아|이탈리아|rome|italy/i, "EUR", "Europe/Rome", "it"],
+    [/바르셀로나|마드리드|스페인|barcelona|madrid|spain/i, "EUR", "Europe/Madrid", "es"],
+    [/베를린|뮌헨|독일|berlin|germany/i, "EUR", "Europe/Berlin", "de"],
+    [/리스본|포르투|포르투갈|lisbon|porto|portugal/i, "EUR", "Europe/Lisbon", "pt"],
+    [/프라하|체코|prague|czech/i, "CZK", "Europe/Prague", "cs"],
+    [/이스탄불|튀르키예|터키|istanbul|turkey/i, "TRY", "Europe/Istanbul", "tr"],
+    [/암스테르담|네덜란드|amsterdam|netherlands/i, "EUR", "Europe/Amsterdam", "nl"],
+    [/(?:^|[\s,·])빈(?:$|[\s,·])|비엔나|잘츠부르크|오스트리아|vienna|austria/i, "EUR", "Europe/Vienna", "de"],
+    [/런던|영국|london|england/i, "GBP", "Europe/London", "en"],
+    [/취리히|인터라켄|스위스|zurich|switzerland/i, "CHF", "Europe/Zurich", "de"],
+    [/하와이|호놀룰루|hawaii|honolulu/i, "USD", "Pacific/Honolulu", "en"],
+    [/괌|사이판|guam|saipan/i, "USD", "Pacific/Guam", "en"],
+    [/뉴욕|보스턴|워싱턴|new york/i, "USD", "America/New_York", "en"],
+    [/엘에이|로스앤젤레스|샌프란시스코|라스베이거스|시애틀|los angeles|san francisco|las vegas/i, "USD", "America/Los_Angeles", "en"],
+    [/시드니|멜버른|호주|sydney|melbourne|australia/i, "AUD", "Australia/Sydney", "en"],
+    [/토론토|toronto/i, "CAD", "America/Toronto", "en"],
+    [/밴쿠버|캐나다|vancouver|canada/i, "CAD", "America/Vancouver", "en"],
+    [/제주|서울|부산|강릉|경주|여수|한국|korea|seoul/i, "KRW", "Asia/Seoul", "ko"],
+  ];
+
+  function destinationOf(place) {
+    const p = text(place).trim();
+    if (!p) return null;
+    const hit = DESTINATIONS.find(([re]) => re.test(p));
+    return hit ? { currency: hit[1], timezone: hit[2], languageCode: hit[3] } : null;
+  }
+
+  // 통화만으로 한 나라 말이 확실한 것. EUR·USD·GBP·AUD·SGD·CHF·CAD 등은 짐작하지 않는다.
+  const CURRENCY_LANGUAGE = {
+    JPY: "ja", THB: "th", VND: "vi", KRW: "ko",
+    TWD: "zh", HKD: "zh", CNY: "zh", MOP: "zh",
+  };
+
   function languageOf(trip) {
-    if (trip.languageCode) return trip.languageCode.trim().toLowerCase();
-    switch ((trip.currency || "").toUpperCase()) {
-      case "JPY": return "ja";
-      case "THB": return "th";
-      case "EUR": return "fr";
-      case "VND": return "vi";
-      case "CNY": case "TWD": case "HKD": return "zh";
-      case "USD": case "GBP": case "AUD": case "SGD": return "en";
-    }
-    const haystack = `${trip.place} ${trip.title}`;
-    if (/도쿄|東京|오사카|일본/i.test(haystack) || /tokyo|japan/i.test(haystack)) return "ja";
-    if (/파리/i.test(haystack) || /paris/i.test(haystack)) return "fr";
-    if (/방콕|bangkok|태국/i.test(haystack)) return "th";
-    if (trip.currencyUnit === "엔") return "ja";
-    return "";
+    if (!trip) return "";
+    const declared = text(trip.languageCode).trim().toLowerCase();
+    if (declared) return declared;
+    const destination = destinationOf(`${text(trip.place)} ${text(trip.title)}`);
+    if (destination) return destination.languageCode;
+    return CURRENCY_LANGUAGE[text(trip.currency).trim().toUpperCase()] || "";
   }
 
   function languageButtonLabel(trip) {
-    switch (languageOf(trip)) {
-      case "ja": return "일본어";
-      case "en": return "영어";
-      case "th": return "태국어";
-      case "fr": return "프랑스어";
-      default: return "현지어";
-    }
+    return languageLabel(trip);
   }
 
   function languageLabel(trip) {
@@ -1262,8 +1306,15 @@ globalThis.XO_MODEL = (() => {
       case "zh": return "중국어";
       case "vi": return "베트남어";
       case "es": return "스페인어";
-      case "de": return "독일어";
       case "it": return "이탈리아어";
+      case "de": return "독일어";
+      case "pt": return "포르투갈어";
+      case "nl": return "네덜란드어";
+      case "cs": return "체코어";
+      case "tr": return "튀르키예어";
+      case "id": return "인도네시아어";
+      case "ms": return "말레이어";
+      case "ko": return "한국어";
       default: return "현지어";
     }
   }
@@ -1436,6 +1487,7 @@ globalThis.XO_MODEL = (() => {
     itemJson,
     exportTrip,
     newTrip,
+    destinationOf,
     languageOf,
     languageButtonLabel,
     languageLabel,
