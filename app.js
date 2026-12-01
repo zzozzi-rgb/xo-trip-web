@@ -3,7 +3,6 @@
 const model = globalThis.XO_MODEL;
 const STORAGE_KEY = "xo-trip-web-v2";
 const UNDO_KEY = "xo-trip-undo";
-const AI_TARGET_KEY = "xo-trip-ai-target";
 const PAGES = ["explore", "schedule", "shopping", "passes"];
 const STORE_SUGGESTIONS = ["편의점", "드럭스토어", "면세점", "백화점", "공항"];
 
@@ -684,16 +683,12 @@ function managerEntry(iconName, title, panel, renderContent) {
 }
 
 function aiPanelHtml(trip) {
-  const target = currentAiTarget();
   const undo = undoAvailable();
   return `<div class="manager-panel">
     <div class="step-heading"><span class="step-num">1</span><span class="step-title">AI에게 요청</span></div>
-    <div class="filter-strip">${AI_TARGETS.map(t => `
-      <button type="button" class="filter-pill ${t.key === target.key ? "on" : ""}" data-action="ai-target" data-key="${t.key}" aria-pressed="${t.key === target.key}">${escape(t.label)}</button>`).join("")}</div>
-    <p class="meta ai-login-hint">${escape(aiLoginHint(target.key))}</p>
     <button type="button" class="button--primary manager-btn" data-action="new-trip-ai">AI로 여행 만들기</button>
     <button type="button" class="button--outline manager-btn" data-action="ai-send-current">현재 일정으로 AI에게 요청</button>
-    <p class="meta">지금 일정 ${itemsOf(trip).length}건을 복사해 위에서 고른 AI를 열어요. 붙여넣고 "둘째 날 오후를 쇼핑으로 바꿔 줘"처럼 고칠 점을 말하세요. AI가 고친 일정을 복사해 아래 ‘AI 답 붙여넣기’를 누르면 이 여행 일정이 바뀌어요. 마음에 안 들면 ‘방금 수정 되돌리기’로 돌아가요.</p>
+    <p class="meta">지금 일정 ${itemsOf(trip).length}건을 요청 문구로 복사해요. 쓰는 AI 채팅에 붙여넣고 "둘째 날 오후를 쇼핑으로 바꿔 줘"처럼 고칠 점을 말하세요. AI가 고친 일정을 복사해 아래 ‘AI 답 붙여넣기’를 누르면 이 여행 일정이 바뀌어요. 마음에 안 들면 ‘방금 수정 되돌리기’로 돌아가요.</p>
     <div class="hairline panel-hairline"></div>
     <button type="button" class="button--primary manager-btn" data-action="ai-apply-clipboard">AI 답 붙여넣기</button>
     ${undo ? `<button type="button" class="undo-button" data-action="ai-undo">방금 수정 되돌리기</button>` : ""}
@@ -1536,16 +1531,6 @@ async function handleIncomingLink() {
 
 // ---- AI 패널 동작 --------------------------------------------------------
 
-function currentAiTarget() {
-  try {
-    const saved = localStorage.getItem(AI_TARGET_KEY);
-    return AI_TARGETS.find(t => t.key === saved) || AI_TARGETS[0];
-  } catch { return AI_TARGETS[0]; }
-}
-function setAiTarget(key) {
-  try { localStorage.setItem(AI_TARGET_KEY, key); } catch {}
-}
-
 function currentJsonText() {
   const trip = activeTrip();
   return JSON.stringify(model.exportTrip(trip, withMemoGoods(trip, itemsOf(trip)), ticketsOf(trip)), null, 2);
@@ -1553,7 +1538,7 @@ function currentJsonText() {
 
 function sendToAi(text, what) {
   if (!copyToClipboard(text)) { toast("복사하지 못했어요"); return; }
-  const target = currentAiTarget();
+  const target = AI_TARGETS.find(t => t.key === "COPY_ONLY");
   if (target.url) {
     openExternal(aiChatUrl(target, text));
     toast(`${what} 복사했어요 · ${target.label}에 붙여넣으세요`);
@@ -1810,7 +1795,6 @@ document.addEventListener("click", async event => {
       renderManagerSheet();
       break;
     }
-    case "ai-target": setAiTarget(btn.dataset.key); renderManagerSheet(); break;
     case "ai-send-current": sendToAi(currentJsonText(), `일정 ${trip ? itemsOf(trip).length : 0}건을`); break;
     case "ai-apply-clipboard": aiWizard.paste(); break;
     case "ai-ask": XO_AI_ASK.open(Number(btn.dataset.day) || null); break;

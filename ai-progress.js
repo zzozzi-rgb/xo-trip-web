@@ -41,7 +41,7 @@ globalThis.XO_AI_CALL = (() => {
   function message(code) {
     switch (code) {
       case "login": return "다시 로그인해 주세요";
-      case "not_allowed": return "이 계정은 AI 바로 받기를 쓸 수 없어요. 다른 AI 앱으로 보내기를 써 주세요";
+      case "not_allowed": return "이 계정은 아직 AI를 쓸 수 없어요. 요청 문구만 복사하기를 써 주세요";
       case "user_limit":
       case "total_limit": return "오늘은 여기까지 쓸 수 있어요";
       case "attempt_limit": return "오늘 시도 횟수를 다 썼어요";

@@ -26,6 +26,8 @@ const aiWizard = (() => {
   const companionPeople = new Map([
     ["혼자", 1], ["연인", 2], ["친구", 3], [family, 4], ["부모님과", 3], ["단체", 6],
   ]);
+  // 복사 경로는 항상 COPY_ONLY — 화면에 AI 앱·제공사 이름을 드러내지 않는다.
+  const copyTarget = () => AI_TARGETS.find(t => t.key === "COPY_ONLY");
 
   function read(key) {
     try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
@@ -84,10 +86,7 @@ const aiWizard = (() => {
     return joined([draft.companion, count && `${count}명`, ages && `아이 ${ages}세`]);
   }
 
-  // ---- 현재 여행과 지난 입력 -----------------------------------------------
-  // 지난번에 저장한 입력을 불러왔으면 맨 위에 한 줄로 알리고 [비우기]를 준다.
-  let restoredDraft = false;
-
+  // ---- 현재 여행과 입력 -----------------------------------------------------
   function draftFilled() {
     return Object.values(draft).some(value =>
       Array.isArray(value) ? value.length : value !== "" && value !== false && value != null);
@@ -110,23 +109,15 @@ const aiWizard = (() => {
     if (trip.start) draft.start = trip.start;
     if (trip.end) draft.end = trip.end;
     if (trip.start || trip.end) draft.undecided = false;
-    restoredDraft = false;
     write(draftKey, draft);
   }
-  // 아까 AI로 보냈지만 답을 아직 못 받은 요청이 있으면 폼 맨 위에 조용히 알린다.
+  // 아까 AI로 보냈지만 답을 아직 못 받은 요청이 있으면 폼 맨 위에 한 줄로 조용히 알린다.
   // (예전에는 마법사를 열면 곧바로 '복사한 뒤 돌아오세요' 화면으로 넘어갔다 — 이제는 항상 폼부터.)
   function pendingBanner() {
     if (!pending) return "";
-    return `<div class="ai-restore" role="status" style="display:grid;gap:8px;margin-bottom:12px;padding:10px 12px;border:1px solid var(--outline-variant);border-radius:12px;background:var(--surface-container)">
-      <p style="margin:0;font-size:.875rem;line-height:1.5">아까 AI에 보낸 요청이 있어요</p>
-      <div style="display:flex;gap:4px;flex-wrap:wrap">${button("pending-paste", "받은 답 붙여넣기", "ai-outline")}${button("pending-dismiss", "지우기", "ai-text")}</div></div>`;
-  }
-  function restoreBanner() {
-    if (!restoredDraft) return "";
-    const summary = joined([clean(draft.place), draft.undecided ? "날짜 미정" : shortDates(draft.start, draft.end)]);
     return `<div class="ai-restore" role="status" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;padding:10px 12px;border:1px solid var(--outline-variant);border-radius:12px;background:var(--surface-container)">
-      <p style="margin:0;font-size:.875rem;line-height:1.5;flex:1 1 220px">지난번 입력을 불러왔어요${summary ? ` (${escape(summary)})` : ""}</p>
-      ${button("clear-draft", "비우기", "ai-text")}</div>`;
+      <p style="margin:0;font-size:.875rem;line-height:1.5;flex:1 1 200px">보낸 요청의 답을 기다리는 중</p>
+      ${button("pending-paste", "붙여넣기", "ai-text")}${button("pending-dismiss", "지우기", "ai-text")}</div>`;
   }
   function formReady() {
     if (!clean(draft.place)) return false;
@@ -196,7 +187,7 @@ const aiWizard = (() => {
   }
 
   function formHtml() {
-    return `${pendingBanner()}${section(0, `${restoreBanner()}<p class="ai-handoff">여행 조건을 고르면 AI에 보낼 요청 문구를 만들어요. 받은 답을 붙여넣으면 XO Trip에 일정이 들어와요.</p>
+    return `${pendingBanner()}${section(0, `<p class="ai-handoff">여행 조건을 고르면 AI에 보낼 요청 문구를 만들어요. 받은 답을 붙여넣으면 XO Trip에 일정이 들어와요.</p>
         ${field("place", "어디로", { placeholder: "도쿄, 요코하마", required: true, error: "place" })}
         <p class="ai-error" id="ai-error-place" role="alert" hidden></p>
         <fieldset class="ai-question"><legend>언제 <small>필수</small></legend>
@@ -304,23 +295,15 @@ const aiWizard = (() => {
       footer.innerHTML = `<div class="ai-step-actions">${previous}${button("next", "다음", "ai-primary")}</div>`;
       return;
     }
-    const target = currentAiTarget();
     const signedIn = !!(globalThis.XO_CLOUD && XO_CLOUD.session());
-    const sendAction = button("send", target.url ? `${target.label}로 보내기` : "요청 문구 복사하기",
-      signedIn ? "ai-outline" : "ai-primary", target.url ? "open_in_new" : "content_copy");
-    const details = summary => `<details class="ai-target"><summary>${summary}${icon("chevron_down")}</summary>
-      <div class="ai-target-list">${AI_TARGETS.map(t => `<button type="button" data-ai="target" data-key="${t.key}" aria-pressed="${t.key === target.key}">
-        ${t.label}${t.key === target.key ? icon("check") : ""}</button>`).join("")}</div></details>`;
     const sendHint = `<p class="ai-handoff" id="ai-send-hint"${formReady() ? " hidden" : ""}>여행지와 날짜를 입력하면 AI에 보낼 수 있어요. 날짜가 정해지지 않았다면 ‘아직 미정’을 선택하세요.</p>`;
-    // 로그인돼 있으면 주 버튼은 서버 'AI에게 보내기', 다른 AI 앱으로 넘기는 방식은 아래 보조 영역으로 남긴다(규격 5장).
+    // 로그인돼 있으면 주 버튼은 서버 'AI에게 보내기', 복사는 아래 작은 글자 버튼 하나로만 둔다.
     footer.innerHTML = signedIn
       ? `<div class="ai-step-actions">${previous}${button("direct", "AI에게 보내기", "ai-primary")}</div>
         ${sendHint}
-        ${details(`다른 AI 앱 · ${target.label}`)}
-        <div class="ai-step-actions">${sendAction}</div>`
-      : `${details(`사용할 AI · ${target.label}`)}
-        ${sendHint}
-        <div class="ai-step-actions">${previous}${sendAction}</div>
+        <div class="ai-step-actions">${button("send", "요청 문구만 복사하기", "ai-text")}</div>`
+      : `${sendHint}
+        <div class="ai-step-actions">${previous}${button("send", "요청 문구 복사하기", "ai-primary", "content_copy")}</div>
         <p class="ai-handoff" style="margin:6px 0 0">로그인하면 버튼 하나로 바로 만들어요</p>`;
   }
 
@@ -334,22 +317,17 @@ const aiWizard = (() => {
     goTo(index, index !== 0);
   }
 
-  function externalLink(target, prompt) {
-    return target.url ? `<a class="ai-outline" href="${escape(aiChatUrl(target, prompt))}" target="_blank" rel="noopener">${icon("open_in_new")}${target.label} 열기</a>` : "";
-  }
-
   function showWaiting(message = "") {
     view = "waiting";
     wizard.querySelector("[data-ai=reset]").hidden = true;
     progress.hidden = true;
     footer.hidden = true;
-    const target = AI_TARGETS.find(t => t.key === pending?.target) || currentAiTarget();
     scroller.innerHTML = `<div class="ai-waiting"><h2 tabindex="-1">답변을 복사한 뒤 돌아오세요</h2>
       ${message ? `<p role="status">${escape(message)}</p>` : ""}<p>${pasteHint}</p>
       <p class="ai-tip">AI와 대화로 일정을 고쳐도 돼요. 다 고친 뒤 “최종 일정 전체로 다시 줘”라고 하고, 그 마지막 답만 복사해 오세요.</p>
       ${button("copy-final", "‘최종 일정 다시 줘’ 복사", "ai-text", "content_copy")}
       ${button("paste", "붙여넣기", "ai-primary", "content_paste")}
-      ${button("recopy", "요청 다시 복사", "ai-outline", "content_copy")}${pending?.showLink ? externalLink(target) : ""}
+      ${button("recopy", "요청 다시 복사", "ai-outline", "content_copy")}
       ${button("review", "확인으로 돌아가기", "ai-text")}</div>`;
     scroller.scrollTop = 0;
   }
@@ -394,8 +372,11 @@ const aiWizard = (() => {
       returnFocus = document.activeElement;
       wizard.showModal();
     }
+    // 24시간이 지난 대기 요청(또는 저장 시각이 없는 예전 값)은 지운다.
+    if (pending && (!Number.isFinite(pending.savedAt) || Date.now() - pending.savedAt > 24 * 60 * 60 * 1000)) {
+      setPending(null);
+    }
     // 항상 조건 폼부터 연다. 아까 보낸 요청이 있으면 폼 위 배너로만 알려 준다(예전엔 대기 화면으로 넘어갔다).
-    restoredDraft = draftFilled();
     seedDraft();
     showForm(index);
     if (view !== "form" || step === 0) wizard.querySelector("#ai-wizard-title").focus({ preventScroll: true });
@@ -481,7 +462,7 @@ const aiWizard = (() => {
   async function send() {
     if (sending || !validate()) return;
     sending = true;
-    const target = currentAiTarget();
+    const target = copyTarget();
     const text = prompt();
     const sendButton = wizard.querySelector("[data-ai=send]");
     sendButton.disabled = true;
@@ -762,28 +743,19 @@ const aiWizard = (() => {
   }
 
   function afterCopy(request) {
-    setPending(request);
-    const target = AI_TARGETS.find(t => t.key === request.target);
-    const paste = target.url ? `${target.label}에 붙여넣고 보내세요.` : "사용할 AI에 붙여넣고 보내세요.";
+    setPending({ ...request, savedAt: Date.now() });
+    const paste = "사용할 AI에 붙여넣고 보내세요.";
     const message = `요청 문구를 복사했어요. ${paste}`;
     if (!read(introKey)) {
       showWaiting();
       write(introKey, true);
       showSheet("요청 문구를 복사했어요", "", `<ol class="ai-instructions">
-        <li>${paste}<br><span class="meta">${escape(aiLoginHint(request.target))}</span></li>
+        <li>${paste}<br><span class="meta">${escape(aiLoginHint(copyTarget().key))}</span></li>
         <li>마음에 안 들면 그 AI와 계속 대화하며 고치세요. 예: “2일차는 쇼핑을 줄여 줘”, “아이와 가니까 더 여유롭게”.</li>
         <li>다 정해졌으면 AI에게 “${FINAL_ASK}”라고 보내세요. ${button("copy-final", "이 문구 복사", "ai-text", "content_copy")}</li>
         <li>그 마지막 답을 전체 복사해서 XO Trip으로 돌아오면 일정을 찾아 미리 보여 드려요.</li></ol>`,
-        target.url ? externalLink(target, request.text) : button("sheet-close", "확인", "ai-primary"));
+        button("sheet-close", "확인", "ai-primary"));
       return;
-    }
-    let tab;
-    if (target.url) {
-      try { tab = window.open("about:blank", "_blank"); } catch {}
-      if (tab) {
-        tab.opener = null;
-        tab.location.replace(aiChatUrl(target, request.text));
-      } else setPending({ ...request, showLink: true });
     }
     showWaiting(message);
     wizard.querySelector(".ai-waiting h2").focus({ preventScroll: true });
@@ -817,7 +789,7 @@ const aiWizard = (() => {
     if (isJsonText(text)) return text;
     const straight = text.replace(/[“”]/g, '"');
     if (isJsonText(straight)) return straight;
-    // ChatGPT 의 '복사' 버튼은 마크다운으로 복사해 \[ \] \_ 처럼 \ 를 붙인다.
+    // AI 챗의 '복사' 버튼은 마크다운으로 복사해 \[ \] \_ 처럼 \ 를 붙인다.
     const plain = straight.replace(/\\([\[\]_*#`~>+\-.!(){}|])/g, "$1");
     if (isJsonText(plain)) return plain;
     return text;
@@ -946,8 +918,7 @@ const aiWizard = (() => {
           <textarea id="ai-answer" name="text" aria-describedby="ai-paste-error" rows="7">${escape(initial)}</textarea></div>
         <div id="ai-paste-error" class="ai-error" role="alert"></div>
         <div class="ai-correction" hidden><p>${correction}</p>
-          ${button("correction", "다시 요청 문구 복사", "ai-outline", "content_copy")}
-          ${externalLink(AI_TARGETS.find(t => t.key === pending?.target) || currentAiTarget(), pending?.text)}<p role="status"></p></div>
+          ${button("correction", "다시 요청 문구 복사", "ai-outline", "content_copy")}<p role="status"></p></div>
       </form>`, `<button type="submit" class="ai-primary" form="ai-paste-form">미리보기</button>${button("sheet-close", "닫기")}`,
     mode === "received" ? received : undefined);
     if (problem) showPasteError();
@@ -1031,21 +1002,9 @@ const aiWizard = (() => {
         setPending(null);
         control.closest(".ai-restore")?.remove();
         return;
-      case "clear-draft":
-        draft = {};
-        restoredDraft = false;
-        write(draftKey, null);
-        showForm(0);
-        wizard.querySelector("#ai-place").focus({ preventScroll: true });
-        return;
       case "previous": goTo(step - 1); return;
       case "next":
         if (step !== 0 || validate()) goTo(step + 1);
-        return;
-      case "target":
-        setAiTarget(control.dataset.key);
-        renderFooter();
-        footer.querySelector("summary").focus();
         return;
       case "jump":
       case "edit": goTo(Number(control.dataset.index)); return;

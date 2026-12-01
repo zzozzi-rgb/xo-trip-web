@@ -50,12 +50,7 @@ globalThis.XO_AI_ASK = (() => {
     return `<button type="button" class="ai-chip ai-ask-chip" data-action="ai-ask-scope" data-scope="${scope == null ? "" : scope}" aria-pressed="${draftScope === scope}">${escape(label)}</button>`;
   }
 
-  function targetChip(target, activeKey) {
-    return `<button type="button" class="ai-chip ai-ask-chip" data-action="ai-ask-target" data-key="${escape(target.key)}" aria-pressed="${target.key === activeKey}">${escape(target.label)}</button>`;
-  }
-
   function renderAsk(trip, days) {
-    const target = currentAiTarget();
     // 로그인돼 있으면 서버가 바로 받아 온다. 아니면 지금처럼 복사·붙여넣기.
     const signedIn = !!(globalThis.XO_CLOUD && XO_CLOUD.session());
     const scope = `<div class="ai-ask-group">
@@ -63,28 +58,21 @@ globalThis.XO_AI_ASK = (() => {
         <div class="ai-chips ai-ask-chips" role="group" aria-label="요청 범위">${[null, ...days].map(scopeChip).join("")}</div>
       </div>`;
     const input = `<textarea class="ai-ask-input" rows="4" aria-label="요청 내용" data-ai-ask-draft placeholder="${escape(placeholderText())}">${escape(draftText)}</textarea>`;
-    const targets = AI_TARGETS.map(item => targetChip(item, target.key)).join("");
     const paste = `<button type="button" class="button--outline" data-action="ai-ask-paste">${icon("content_paste")}AI 답 붙여넣기</button>`;
-    // 로그인 시: 주 버튼은 서버 'AI에게 보내기'. 다른 AI 앱으로 넘기는 길은 아래 보조 묶음으로 둔다.
+    // AI 앱을 고르지 않는다 — 복사는 항상 COPY_ONLY 로만 한다.
+    const copyOnly = `<button type="button" data-action="ai-ask-send" style="align-self:flex-start;padding:0;border:0;background:none;color:var(--primary);font:inherit;font-size:.875rem;text-decoration:underline;cursor:pointer">요청 문구만 복사하기</button>`;
+    // 로그인 시: 주 버튼은 서버 'AI에게 보내기', 복사는 아래 작은 글자 버튼 하나로만 둔다.
     const body = signedIn
       ? `${scope}
         ${input}
         <button type="button" class="button--primary" data-action="ai-ask-direct"${inFlight ? " disabled" : ""}>${inFlight ? "AI가 답하는 중…" : "AI에게 보내기"}</button>
-        <div class="ai-ask-group">
-          <p class="meta">다른 AI 앱으로 보낼 때</p>
-          <div class="ai-chips ai-ask-chips" role="group" aria-label="AI 고르기">${targets}</div>
-          <button type="button" class="button--outline" data-action="ai-ask-send">다른 AI 앱으로 보내기</button>
-        </div>
+        ${copyOnly}
         ${paste}`
       : `${scope}
-        <div class="ai-ask-group">
-          <p class="meta">AI 고르기</p>
-          <div class="ai-chips ai-ask-chips" role="group" aria-label="AI 고르기">${targets}</div>
-        </div>
         ${input}
         <p class="meta ai-ask-hint">AI 답을 복사해서 돌아와 아래 ‘AI 답 붙여넣기’를 누르세요.</p>
         <div class="ai-ask-actions">
-          <button type="button" class="button--primary" data-action="ai-ask-send">보내기</button>
+          <button type="button" class="button--primary" data-action="ai-ask-send">요청 문구 복사하기</button>
           ${paste}
         </div>
         <p class="meta ai-ask-hint">로그인하면 버튼 하나로 바로 받아요</p>`;
@@ -115,14 +103,6 @@ globalThis.XO_AI_ASK = (() => {
     if (input) input.placeholder = placeholderText();
   }
 
-  function pickTarget(chip) {
-    setAiTarget(chip.dataset.key);
-    const key = chip.dataset.key;
-    document.querySelectorAll("#dialog-body [data-action='ai-ask-target']").forEach(button => {
-      button.setAttribute("aria-pressed", String(button.dataset.key === key));
-    });
-  }
-
   function send() {
     const trip = currentTrip();
     if (!trip) return;
@@ -133,7 +113,9 @@ globalThis.XO_AI_ASK = (() => {
       return;
     }
     const prompt = XO_AI_PATCH.prompt(trip, itemsOf(trip), wishOf(trip), draftScope ?? null, draftText.trim());
-    sendToAi(prompt, "요청 문구");
+    // 대상은 항상 COPY_ONLY — 앱을 열거나 제공사 이름을 보여 주지 않고 복사만 한다.
+    if (!copyToClipboard(prompt)) { toast("복사하지 못했어요"); return; }
+    toast("요청 문구 복사했어요 · 쓰는 AI 채팅에 붙여넣으세요");
   }
 
   // 로그인돼 있을 때: 중간 서버(ai-ask Edge Function)가 패치를 받아 온다.
@@ -459,7 +441,6 @@ globalThis.XO_AI_ASK = (() => {
     if (!button) return;
     switch (button.dataset.action) {
       case "ai-ask-scope": pickScope(button); break;
-      case "ai-ask-target": pickTarget(button); break;
       case "ai-ask-send": send(); break;
       case "ai-ask-direct": direct(); break;
       case "ai-ask-paste": pasteAndPreview(); break;
