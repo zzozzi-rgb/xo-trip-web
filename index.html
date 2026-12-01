@@ -5,14 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#F6F1E7">
   <meta name="description" content="XO Trip으로 여행 일정을 살펴보고 지출과 예약을 기록하세요.">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://open.er-api.com https://*.supabase.co wss://*.supabase.co; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://open.er-api.com https://*.supabase.co wss://*.supabase.co https://msearch.gsi.go.jp https://nominatim.openstreetmap.org; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>XO Trip</title>
   <link rel="stylesheet" href="style.css">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icon.png">
+  <script defer src="shared/ai-rules.js"></script>
   <script defer src="trips.js"></script>
   <script defer src="trip-model.js"></script>
+  <script defer src="samples/tokyo-sample.js"></script>
   <script defer src="cloud.js"></script>
   <script defer src="help.js"></script>
   <script defer src="explore.js"></script>
@@ -22,7 +24,9 @@
   <script defer src="phrases.js"></script>
   <script defer src="phrase.js"></script>
   <script defer src="ai-wizard.js"></script>
+  <script defer src="geo.js"></script>
   <script defer src="ai-check.js"></script>
+  <script defer src="ai-progress.js"></script>
   <script defer src="ai-patch.js"></script>
   <script defer src="ai-ask.js"></script>
   <script defer src="app.js"></script>

@@ -240,13 +240,45 @@ globalThis.XO_MODEL = (() => {
 
   // ---- TripJson.kt --------------------------------------------------------
 
+  const MEMO_WARN_PREFIX = "⚠ 확인:";
+
+  // 옛 memo 의 "⚠ 확인:" 줄을 모두 지우고 첫 줄 내용을 flag 로 옮긴다(한 번만).
+  // ai-check.js 의 migrateMemoFlag 와 같은 규칙. trip-model 이 먼저 로드돼도 되게 여기에 둔다.
+  function migrateMemoFlag(item) {
+    if (!item || typeof item !== "object") return item;
+    const lines = (item.memo == null ? "" : String(item.memo)).split(/\r?\n/);
+    const rest = [];
+    let firstReason = "";
+    let found = false;
+    lines.forEach(line => {
+      const trimmed = line.trimStart();
+      if (trimmed.startsWith(MEMO_WARN_PREFIX)) {
+        if (!found) {
+          firstReason = trimmed.slice(MEMO_WARN_PREFIX.length).trim();
+          found = true;
+        }
+        return;
+      }
+      rest.push(line);
+    });
+    if (!found) return item;
+    item.memo = rest.join("\n").replace(/^\n+|\n+$/g, "");
+    if (!text(item.flag).trim()) item.flag = firstReason;
+    if (String(item.status == null ? "" : item.status).trim() === "확인 필요" &&
+        String(item.statusTone == null ? "" : item.statusTone).trim() === "alert") {
+      item.status = "";
+      item.statusTone = "none";
+    }
+    return item;
+  }
+
   function parseItem(raw) {
     const cat = text(raw.cat) || "MISC";
     const title = text(raw.title);
     const id = text(raw.id) || "item_" + hashCode(text(raw.title));
     rejectId(id);
     const duration = intOr(raw.durationMinutes, -1);
-    return {
+    const item = {
       id,
       day: intOr(raw.day, 1),
       time: text(raw.time),
@@ -260,6 +292,9 @@ globalThis.XO_MODEL = (() => {
       mapQuery: text(raw.mapQuery),
       nameLocal: text(raw.nameLocal),
       address: text(raw.address),
+      flag: text(raw.flag),
+      sourceUrl: text(raw.sourceUrl),
+      unverified: text(raw.unverified),
       durationMinutes: duration < 0 ? itemDefaultDuration({ cat, title }) : duration,
       isFixedTime: raw.isFixedTime === true,
       lat: numOrNull(raw.lat),
@@ -267,6 +302,7 @@ globalThis.XO_MODEL = (() => {
       together: raw.together === true,
       togetherMates: stringList(raw.togetherMates),
     };
+    return migrateMemoFlag(item);
   }
 
   function parseItems(value) {
@@ -566,6 +602,9 @@ globalThis.XO_MODEL = (() => {
       durationMinutes: item.durationMinutes, isFixedTime: !!item.isFixedTime,
       cost: item.cost == null ? null : item.cost,
     };
+    if (item.flag) json.flag = item.flag;
+    if (item.sourceUrl) json.sourceUrl = item.sourceUrl;
+    if (item.unverified) json.unverified = item.unverified;
     if (item.lat != null) json.lat = item.lat;
     if (item.lon != null) json.lon = item.lon;
     if (withTogether && item.together) {
@@ -659,8 +698,7 @@ globalThis.XO_MODEL = (() => {
       xoRoundTrip: "xo-trip-roundtrip/1",
       guide: "이 JSON은 XO Trip의 일정 원본입니다. items(와 days)만 고쳐서, 설명 없이 JSON 하나로만 돌려주세요. " +
         "고치지 않은 일정은 그대로 두고, 새 일정은 id를 새로 붙이세요. together 는 메이트와 함께하는 일정 표시이니 함부로 지우지 마세요. " +
-        "모든 items 에 address(현지어 정식 주소)와 lat·lon(소수 6자리 위도·경도)을 넣는다. 이동(MOVE)은 도착지 기준. 확인되지 않은 주소·좌표는 지어내지 말고 비워 두고, 그 일정의 status 를 \"확인 필요\", statusTone 을 \"alert\" 로 둔다. " +
-        "지어내지 않는다: 실제로 있는 장소만 넣는다. 검색할 수 있으면 상호·지점·주소·좌표·영업시간·휴무일·가격을 검색으로 확인하고, 확인한 것만 쓴다. 체인점은 지점까지 확인된 경우에만 지점명을 쓴다. 영업시간·가격·좌표를 추측으로 채우지 않는다. 확인 못 한 일정은 status \"확인 필요\", statusTone \"alert\" 로 두고 memo 맨 앞에 무엇을 확인 못 했는지 적는다.",
+        globalThis.XO_AI_RULES.tripRules,
     };
     return out;
   }
@@ -1101,6 +1139,9 @@ globalThis.XO_MODEL = (() => {
       putText(json, "memo", sanitizeMemo(item.memo));
       putText(json, "nameLocal", item.nameLocal);
       putText(json, "address", item.address);
+      putText(json, "sourceUrl", item.sourceUrl);
+      putText(json, "unverified", item.unverified);
+      putText(json, "flag", item.flag);
       if (item.cost != null && item.cost > 0) json.cost = item.cost;
       putText(json, "status", item.status);
       if (item.statusTone && item.statusTone !== "none") json.statusTone = item.statusTone;
@@ -1391,6 +1432,7 @@ globalThis.XO_MODEL = (() => {
   return {
     parseTrip,
     parseItem,
+    migrateMemoFlag,
     itemJson,
     exportTrip,
     newTrip,

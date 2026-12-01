@@ -11,6 +11,9 @@ globalThis.XO_CLOUD = (() => {
   const SESSION_KEY = "xo-trip-cloud-session";
   const STORE_KEY = "xo-trip-cloud";
   const PKCE_KEY = "xo-trip-cloud-pkce";
+  // 가입 확인 메일로 돌아온 로그인만 받아들이기 위한 표시 (CSRF 방지).
+  const SIGNUP_PENDING_KEY = "xo-cloud-pending-signup";
+  const SIGNUP_PENDING_MAX_MS = 24 * 60 * 60 * 1000;
 
   const STEP = 1024;
   const MIN_GAP = 1e-6;
@@ -253,27 +256,52 @@ globalThis.XO_CLOUD = (() => {
     const s = readStore();
     s.links = obj(s.links);
     s.sync = obj(s.sync);
+    s.owners = obj(s.owners); // 여행 ↔ 만든 계정 id
     return s;
   }
-  function cloudIdOf(localId) { return currentStore().links[localId] || null; }
+  // 연결에는 만든 계정 id 를 함께 남긴다. 다른 계정으로 로그인했으면 그 연결은 없는 것으로 본다.
+  function isForeign(localId) {
+    const owner = currentStore().owners[localId];
+    if (!owner) return false;
+    const s = session();
+    return !s || s.user_id !== owner;
+  }
+  function cloudIdOf(localId) {
+    const cloudId = currentStore().links[localId] || null;
+    if (!cloudId || isForeign(localId)) return null;
+    return cloudId;
+  }
   function isShared(localId) { return !!cloudIdOf(localId); }
   function link(localId, cloudId) {
     const s = currentStore();
     s.links[localId] = cloudId;
+    const me = session();
+    if (me && me.user_id) s.owners[localId] = me.user_id;
     writeStore(s);
   }
   function unlink(localId) {
     const s = currentStore();
     delete s.links[localId];
     delete s.sync[localId];
+    delete s.owners[localId];
     writeStore(s);
+  }
+  // 로그인했을 때: 계정 id 가 없던 예전 연결은 이 계정 것으로 붙여 준다.
+  function rememberLinks(userId) {
+    if (!userId) return;
+    const s = currentStore();
+    let changed = false;
+    for (const localId in s.links) {
+      if (!s.owners[localId]) { s.owners[localId] = userId; changed = true; }
+    }
+    if (changed) writeStore(s);
   }
   function localIdOf(cloudId) {
     const links = currentStore().links;
     for (const localId in links) if (links[localId] === cloudId) return localId;
     return null;
   }
-  function emptySync() { return { snapshot: {}, outbox: {}, lastPulled: null, docUpdatedAt: null }; }
+  function emptySync() { return { snapshot: {}, outbox: {}, lastPulled: null, docUpdatedAt: null, backedAt: null }; }
   function loadSync(localId) {
     const raw = currentStore().sync[localId];
     if (!raw) return emptySync();
@@ -282,12 +310,18 @@ globalThis.XO_CLOUD = (() => {
       outbox: obj(raw.outbox),
       lastPulled: raw.lastPulled || null,
       docUpdatedAt: raw.docUpdatedAt || null,
+      backedAt: raw.backedAt || null,
     };
   }
   function saveSyncState(localId, state) {
     const s = currentStore();
     s.sync[localId] = state;
     writeStore(s);
+  }
+  // 마지막으로 서버와 맞춘 시각(ms). 여행 관리에 보여 준다.
+  function lastBackupAt(localId) {
+    const raw = currentStore().sync[localId];
+    return raw && raw.backedAt ? raw.backedAt : null;
   }
 
   // ---- 인증 ---------------------------------------------------------------
@@ -347,6 +381,7 @@ globalThis.XO_CLOUD = (() => {
       display_name: null,
     };
     saveSession(sessionValue);
+    rememberLinks(sessionValue.user_id);
     const name = await fetchProfileName(sessionValue.user_id, sessionValue.access_token);
     const current = session();
     if (current && current.access_token === sessionValue.access_token) {
@@ -361,7 +396,18 @@ globalThis.XO_CLOUD = (() => {
     password = String(password || "");
     if (!email || !password) throw { code: "invalid", message: "이메일과 비밀번호를 입력해 주세요" };
     if (password.length < 6) throw { code: "weak_password", message: "비밀번호는 6자 이상이어야 합니다" };
-    const data = await authFetch("/auth/v1/signup", { email, password });
+    // 가입 확인 메일 링크로 돌아올 때만 해시 토큰을 받아들이도록 표시를 남긴다.
+    try { localStorage.setItem(SIGNUP_PENDING_KEY, JSON.stringify({ email, at: Date.now() })); } catch {}
+    let data;
+    try {
+      data = await authFetch("/auth/v1/signup", { email, password });
+    } catch (error) {
+      clearSignupPending();
+      throw error;
+    }
+    // 확인 메일을 기다리는 중이면 세션을 만들지 않는다(메일 링크로 돌아올 때 저장된다).
+    if (!data || !data.access_token) return null;
+    clearSignupPending(); // 바로 로그인됐으면 메일 복귀 표시는 필요 없다
     return setSessionFromAuth(data, email);
   }
 
@@ -453,42 +499,81 @@ globalThis.XO_CLOUD = (() => {
     return name;
   }
 
-  // ---- 매직링크·OAuth 복귀 처리 ------------------------------------------
+  // ---- 가입 확인 메일 복귀 처리 ------------------------------------------
+  function readSignupPending() {
+    try { return JSON.parse(localStorage.getItem(SIGNUP_PENDING_KEY)) || null; } catch { return null; }
+  }
+  function clearSignupPending() {
+    try { localStorage.removeItem(SIGNUP_PENDING_KEY); } catch {}
+  }
+  function sameEmail(a, b) {
+    return String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+  }
+
+  // 주소 뒤 #access_token 은 가입 확인 메일에서만 정상적으로 온다.
+  // 남이 만든 링크 하나로 남의 계정에 로그인되는 것을 막으려면,
+  // 이 브라우저에서 가입 요청을 보낸 기록(24시간)이 있고 메일 주소도 같아야 한다.
   async function handleOAuthReturn() {
     if (!location.hash.includes("access_token=")) return;
     const params = new URLSearchParams(location.hash.slice(1));
     const accessToken = params.get("access_token");
-    if (!accessToken) return;
     const refresh = params.get("refresh_token") || "";
     const expiresAt = params.get("expires_at")
       ? Number(params.get("expires_at"))
       : (Date.now() / 1000 + Number(params.get("expires_in") || 3600));
-    saveSession({
-      access_token: accessToken,
-      refresh_token: refresh,
-      expires_at: expiresAt,
-      user_id: "",
-      email: "",
-      display_name: null,
-    });
-    history.replaceState(null, "", location.pathname + location.search);
 
+    // 1) 주소창의 토큰은 먼저 지운다.
+    history.replaceState(null, "", location.pathname + location.search);
+    if (!accessToken) return;
+
+    // 2) 이 브라우저가 보낸 가입 요청이 없거나 24시간이 지났으면 버린다.
+    const pending = readSignupPending();
+    if (!pending || !pending.email || !(Date.now() - Number(pending.at || 0) <= SIGNUP_PENDING_MAX_MS)) {
+      clearSignupPending();
+      return;
+    }
+
+    // 3) 토큰의 주인을 확인하고, 가입한 주소와 같을 때만 로그인한다.
     let user = null;
+    let checked = false;
     try {
       const res = await fetch(SUPABASE_URL + "/auth/v1/user", {
         headers: { apikey: KEY, Authorization: "Bearer " + accessToken },
       });
+      checked = true;
       if (res.ok) user = await res.json();
     } catch {}
-    const current = session();
-    if (current && current.access_token === accessToken) {
-      if (user) {
-        current.user_id = user.id || "";
-        current.email = user.email || "";
-      }
-      if (current.user_id) current.display_name = await fetchProfileName(current.user_id, accessToken);
-      saveSession(current);
+    if (!checked) return; // 연결 실패 — 표시를 남겨 두고 다음에 다시 시도한다
+    if (!user || !user.id || !sameEmail(user.email, pending.email)) {
+      clearSignupPending();
+      return;
     }
+
+    // 4) 이미 다른 사용자로 로그인돼 있으면 덮지 않는다.
+    const current = session();
+    if (current && current.user_id && current.user_id !== user.id) {
+      clearSignupPending();
+      return;
+    }
+
+    const sessionValue = {
+      access_token: accessToken,
+      refresh_token: refresh || (current && current.user_id === user.id ? current.refresh_token : "") || "",
+      expires_at: expiresAt,
+      user_id: user.id,
+      email: user.email || pending.email,
+      display_name: null,
+    };
+    saveSession(sessionValue);
+    rememberLinks(user.id);
+    const name = await fetchProfileName(user.id, accessToken);
+    const latest = session();
+    if (latest && latest.access_token === accessToken) {
+      latest.display_name = name || "";
+      saveSession(latest);
+    }
+    // 5) 다 쓴 표시는 지운다.
+    clearSignupPending();
   }
 
   let readyResolve;
@@ -725,6 +810,11 @@ globalThis.XO_CLOUD = (() => {
     await restFetch("/trips?id=eq." + encodeURIComponent(cloudId), { method: "DELETE" });
   }
 
+  // 내가 멤버인 서버 여행 목록 (RLS 가 다른 사람 여행은 거른다).
+  async function listTrips() {
+    return arr(await restFetch("/trips?select=id,title,updated_at"));
+  }
+
   async function upsertItems(cloudId, rows) {
     const body = rows.map(row => ({
       trip_id: cloudId,
@@ -772,6 +862,7 @@ globalThis.XO_CLOUD = (() => {
     const st = loadSync(localId);
     const localItems = arr(items).map(it => ({ id: String(it.id), day: Number(it.day) || 1, data: canonical(it) }));
     const next = logic.noteLocal(st, localItems);
+    next.backedAt = st.backedAt; // 백업 시각은 편집해도 그대로 둔다
     saveSyncState(localId, next);
     return Object.keys(next.outbox).length > 0;
   }
@@ -793,6 +884,8 @@ globalThis.XO_CLOUD = (() => {
   async function enable(trip, items, rawTrip, tickets) {
     const localId = trip.id;
     if (cloudIdOf(localId)) return cloudIdOf(localId);
+    // 다른 계정에서 만든 연결이면 이 계정 서버로 새로 올리지 않는다.
+    if (isForeign(localId)) throw { code: "other_account", message: "다른 계정에서 함께 쓰던 여행이에요" };
     const parsedTickets = tickets != null ? tickets : (rawTrip ? model.parseTrip(rawTrip).tickets : (trip.tickets || []));
     const doc = model.exportTrip(trip, items, parsedTickets);
     delete doc.items;
@@ -807,26 +900,33 @@ globalThis.XO_CLOUD = (() => {
     return cloudId;
   }
 
-  async function join(input) {
-    const code = logic.parseInvite(input);
-    if (!code) throw { code: "invite_invalid", message: "초대 코드가 맞지 않아요" };
-    const cloudId = await acceptInvite(code);
+  // 서버 여행을 이 기기로 가져온다 (참여하기와 자동 백업이 함께 쓴다). 이미 있으면 건너뛴다.
+  // force=true 면 연결만 남고 여행이 사라진 경우처럼 다시 받는다.
+  async function importTrip(cloudId, force) {
     const existing = localIdOf(cloudId);
-    if (existing) return { localId: existing, raw: null, items: null, existing: true };
+    if (existing && !force) return { localId: existing, raw: null, items: null, existing: true };
 
     const trip = await fetchTrip(cloudId);
     if (!trip) throw { code: "invite_invalid", message: "초대 코드가 맞지 않거나 만료됐어요" };
-    const localId = "cloud-" + cloudId; // COLLAB.md 6장: 안드로이드와 같은 규칙
+    const localId = existing || ("cloud-" + cloudId); // COLLAB.md 6장: 안드로이드와 같은 규칙
     const rows = await pullItems(cloudId, null);
     const st = emptySync();
     for (const row of rows) st.snapshot[row.id] = row;
     st.lastPulled = rows.reduce((max, row) => laterOf(max, row.updatedAt), null);
     st.docUpdatedAt = trip.updated_at || null;
+    st.backedAt = Date.now();
     saveSyncState(localId, st);
     link(localId, cloudId);
     const raw = { ...obj(trip.doc), id: localId };
     const items = logic.visible(st).map(row => model.parseItem(JSON.parse(row.data)));
     return { localId, raw, items, existing: false };
+  }
+
+  async function join(input) {
+    const code = logic.parseInvite(input);
+    if (!code) throw { code: "invite_invalid", message: "초대 코드가 맞지 않아요" };
+    const cloudId = await acceptInvite(code);
+    return importTrip(cloudId);
   }
 
   function sameCanonical(a, b) {
@@ -886,6 +986,7 @@ globalThis.XO_CLOUD = (() => {
       st.docUpdatedAt = trip.updated_at;
     }
     keepConcurrentEdits(localId, st, outboxRows);
+    st.backedAt = Date.now(); // 마지막으로 서버와 맞춘 시각
     saveSyncState(localId, st);
 
     const items = logic.visible(st).map(row => model.parseItem(JSON.parse(row.data)));
@@ -950,8 +1051,9 @@ globalThis.XO_CLOUD = (() => {
     // 서버 API (cloudId 기준)
     createTrip, fetchTrip, patchTrip, deleteTrip, upsertItems, pullItems,
     members, createInvite, acceptInvite,
+    listTrips, importTrip,
     // 저장소
-    isShared, cloudIdOf,
+    isShared, isForeign, cloudIdOf, lastBackupAt,
     // 동기화 API (localId 기준, app.js 용)
     noteLocal: noteLocalSync,
     enable, join, sync, leave, deleteShared, pushTripDoc, membersOf, invite,

@@ -179,11 +179,11 @@ function schedulePage(trip) {
   const next = model.nextStop(trip, items, Array.from(done));
   const parts = [];
   parts.push(statusBar(trip));
+  parts.push(dayFlagBanner(dayItems, dayIndex));
   if (next) parts.push(nextHero(trip, next));
   parts.push(dayTabs(trip, items, dayIndex));
   parts.push(dayHeader(trip, dayIndex, dayItems, done));
   parts.push(iconRow(trip, dayIndex));
-  parts.push(kmlRow(trip, dayIndex));
   if (dayItems.length || editing) {
     parts.push(`<div class="schedule-add"><button type="button" class="button" data-action="new-item">${icon("add")} 일정 추가</button></div>`);
   }
@@ -256,7 +256,7 @@ function statusPanel(trip) {
     return `<div class="status-panel">
       <span class="kicker accent">여행 준비 · ${escape(days)}</span>
       <p class="status-headline">${escape(headline)}</p>
-      <p class="meta">티켓 ${t}건 · 예약 ${r}건이 이 기기에 저장돼 있습니다.</p>
+      <p class="meta">티켓 ${t}건 · 예약 ${r}건이 이 기기에 저장돼 있어요.</p>
       <button type="button" class="button small" data-action="offline-prep">출국 전 오프라인 준비</button>
     </div>`;
   }
@@ -266,7 +266,7 @@ function statusPanel(trip) {
       <span class="kicker accent">여행 중 · ${escape(model.ddayLabel(trip) || "1일차")}</span>
       ${next
         ? `<button type="button" class="status-headline status-link" data-action="next-open" data-id="${escape(next.id)}">다음 일정 · ${escape(next.time)}  ${escape(next.title)}</button>`
-        : `<p class="status-headline">오늘 일정을 모두 마쳤습니다</p>`}
+        : `<p class="status-headline">오늘 일정을 모두 마쳤어요</p>`}
       <p class="meta">${next ? "누르면 일정 상세를 볼 수 있어요" : "바우처와 티켓은 하단 패스에서 볼 수 있어요"}</p>
     </div>`;
   }
@@ -334,9 +334,14 @@ function nextHero(trip, next) {
 
 // ---- C. 날짜 탭 ------------------------------------------------------------
 
+// 비행기 이동(✈·항공·비행)은 "N곳" 셈에서 뺀다 — 장소를 둘러보는 곳만 센다.
+function isFlightMove(item) {
+  return !!item && item.cat === "MOVE" && /✈|항공|비행/.test(String(item.title || ""));
+}
+
 function dayTabs(trip, items, current) {
   return `<div class="days schedule-days" role="group" aria-label="일차 선택">${trip.days.map(d => {
-    const count = items.filter(i => i.day === d.index).length;
+    const count = items.filter(i => i.day === d.index && !isFlightMove(i)).length;
     const dateLine = [d.date, d.weekday].filter(Boolean).join(" ");
     const sub = [dateLine, count ? `${count}곳` : ""].filter(Boolean).join(" · ");
     return `<button type="button" class="daytab ${d.index === current ? "on" : ""}" data-action="day" data-day="${d.index}">
@@ -374,14 +379,62 @@ function iconRow(trip, dayIndex) {
     </div>`;
   }
   return `<div class="icon-row labeled-row">
-    ${labeledIcon(icon("place"), "추천 장소", "spots-open")}
-    ${labeledIcon(icon("map"), "동선", "day-route")}
-    ${labeledIcon(icon("group"), "일행 위치", "mates-locate")}
-    ${labeledIcon(icon("flight"), "출국 준비", "offline-prep")}
-    ${labeledIcon(icon("schedule"), "시간 정리", "recalc-day")}
     ${labeledIcon(icon("auto_awesome"), "AI에게 요청", "ai-ask", ` data-day="${dayIndex}"`)}
+    ${labeledIcon(icon("map"), "동선", "day-route")}
+    ${labeledIcon(icon("schedule"), "시간 정리", "recalc-day")}
     ${labeledIcon(icon("edit"), "편집", "edit-toggle")}
+    ${labeledIcon(icon("chevron_down"), "더보기", "more-menu")}
   </div>`;
+}
+
+// 아이콘 줄 [⋯ 더보기] — 자주 쓰지 않는 세 가지를 작은 시트로 모은다.
+function openMoreMenu() {
+  showDialog("더 보기", `<div class="manage-actions">
+    <button type="button" class="button button--outline" data-action="spots-open">${icon("place")}추천 장소</button>
+    <button type="button" class="button button--outline" data-action="mates-locate">${icon("group")}일행 위치</button>
+    <button type="button" class="button button--outline" data-action="offline-prep">${icon("flight")}출국 준비</button>
+  </div>`);
+}
+
+// ---- 확인 필요 (flag) ------------------------------------------------------
+
+let flagOpenDay = null;
+
+function flaggedItemsOf(items) {
+  return (Array.isArray(items) ? items : []).filter(item => String(item && item.flag || "").trim());
+}
+
+function dayFlagBanner(dayItems, dayIndex) {
+  const flagged = flaggedItemsOf(dayItems);
+  if (!flagged.length) return "";
+  const open = flagOpenDay === dayIndex;
+  return `<section class="flag-banner">
+    <button type="button" class="flag-banner-head" data-action="flag-toggle" data-day="${dayIndex}" aria-expanded="${open}">
+      <span class="pill flag">확인 필요</span>
+      <span class="flag-banner-text">확인이 필요한 곳 ${flagged.length}곳</span>
+      <span class="flag-banner-more">${open ? "접기" : "보기"}</span>
+    </button>
+    ${open ? `<ul class="flag-list">${flagged.map(item => `<li class="flag-item">
+      <div class="flag-item-head"><strong>${escape(item.title)}</strong><span class="meta">${escape(item.time || "")}</span></div>
+      <p class="flag-item-reason">${escape(item.flag)}</p>
+      <div class="flag-item-actions">
+        <a class="button--outline" href="${escape(model.mapUrl(item))}" target="_blank" rel="noopener">지도에서 보기</a>
+        <button type="button" class="button--outline" data-action="flag-clear" data-id="${escape(item.id)}">확인했어요</button>
+      </div>
+    </li>`).join("")}</ul>` : ""}
+  </section>`;
+}
+
+function clearItemFlag(id) {
+  const trip = activeTrip();
+  if (!trip) return;
+  const items = itemsOf(trip);
+  const item = items.find(candidate => candidate.id === id);
+  if (!item || !String(item.flag || "").trim()) return;
+  setItems(trip, model.updateItem(items, { ...item, flag: "" }));
+  render();
+  if (detailId === id && $("#sheet").open) renderItemDetail();
+  toast("확인했어요로 표시했어요");
 }
 
 // ---- E. 타임라인 -----------------------------------------------------------
@@ -470,7 +523,7 @@ function legRowHtml(leg) {
 
 function timeline(trip, dayItems, done, next) {
   if (!dayItems.length) {
-    return `<div class="schedule-empty"><p class="empty">이 날은 아직 일정이 없습니다.</p><div class="empty-actions">${editing ? "" : `<button type="button" class="button" data-action="new-item">${icon("add")} 일정 추가</button>`}<button type="button" class="button button--outline" data-action="manage">AI로 채우기</button></div></div>`;
+    return `<div class="schedule-empty"><p class="empty">이 날은 아직 일정이 없어요.</p><div class="empty-actions">${editing ? "" : `<button type="button" class="button" data-action="new-item">${icon("add")} 일정 추가</button>`}<button type="button" class="button button--outline" data-action="manage">AI에게 요청</button></div></div>`;
   }
   const legs = dayLegMap(dayItems);
   const refundIds = taxRefundDepartureIds(trip);
@@ -498,11 +551,12 @@ function timelineRow(trip, item, index, count, leg, isDone, cancelled, isNext, i
         <div class="stop-top">
           <time>${escape(item.time || "—")}</time>
           <span class="stop-cat">${escape(cat)}</span>
-          ${item.isFixedTime ? `<span class="tag-pin" title="고정 시간">${icon("push_pin")}</span>` : ""}
+          ${item.isFixedTime ? `<span class="tag-pin" title="고정 시간">${icon("push_pin")}<span class="tag-pin-text">고정</span></span>` : ""}
           ${item.together ? `<span class="tag-pin" title="일행과 함께">${icon("group")}</span>` : ""}
           ${isRefund ? `<span class="tag info">면세 환급</span>` : ""}
           ${statusTagHtml(item, tone)}
-          ${editing ? "" : `<button type="button" class="stop-check" data-action="done" data-id="${escape(item.id)}" aria-pressed="${isDone}" aria-label="완료"><span aria-hidden="true">${isDone ? "✓" : ""}</span></button>`}
+          ${String(item.flag || "").trim() ? `<button type="button" class="pill flag" data-action="item-detail" data-id="${escape(item.id)}" aria-label="확인 필요: ${escape(item.flag)}">확인 필요</button>` : ""}
+          ${editing ? "" : `<button type="button" class="stop-check" data-action="done" data-id="${escape(item.id)}" aria-pressed="${isDone}" aria-label="${isDone ? "완료 취소" : "완료"}: ${escape(item.title)}"><span aria-hidden="true">${isDone ? "✓" : ""}</span></button>`}
         </div>
         <button type="button" class="stop-title" data-action="item-detail" data-id="${escape(item.id)}" style="${cancelled ? "text-decoration:line-through;color:var(--on-surface-variant)" : ""}">${escape(item.title)}</button>
         <p class="stop-note">${escape(summary)}</p>
@@ -592,6 +646,12 @@ function renderItemDetail() {
         <span class="detail-meta">${item.durationMinutes}분 · ${escape(cat)}${item.isFixedTime ? " · 고정 시간" : ""}</span>
         ${statusTagHtml(item) || `<button type="button" class="status-empty" data-action="item-status" data-id="${escape(item.id)}" aria-label="상태 넣기">상태 넣기</button>`}
       </div>
+      ${String(item.flag || "").trim() ? `<div class="flag-box">
+        <span class="pill flag">확인 필요</span>
+        <p class="flag-reason">${escape(item.flag)}</p>
+        ${item.sourceUrl ? `<a class="maplink" href="${escape(item.sourceUrl)}" target="_blank" rel="noopener">출처 보기</a>` : ""}
+        <button type="button" class="button--outline" data-action="flag-clear" data-id="${escape(item.id)}">확인했어요</button>
+      </div>` : ""}
       ${showCost ? `<div class="detail-cost"><span class="amount">${escape(money(item.cost, trip))}</span>${krw(item.cost, trip) ? `<span class="meta">${escape(krw(item.cost, trip))}</span>` : ""}</div>` : ""}
       ${item.route ? `<div class="detail-kicker">이동</div>${String(item.route).split("\n").filter(l => l.trim()).map(l => `<div class="detail-route-line"><span class="meta">·</span><span>${escape(stripEmojiLocal(l))}</span></div>`).join("")}` : ""}
       ${item.memo ? `<div class="detail-kicker">메모</div><div class="detail-block">${escape(stripEmojiLocal(item.memo))}</div>` : ""}
@@ -620,6 +680,7 @@ function renderItemDetail() {
         </div>
         <button type="button" class="button--outline" data-action="detail-done" data-id="${escape(item.id)}">${icon("check")}${done ? "완료 취소" : "완료 표시"}</button>
         <a class="button--outline" href="${escape(taxiUrl(item))}" target="_blank" rel="noopener">택시 호출 · Uber</a>
+        <button type="button" class="button--outline" data-action="detail-edit" data-id="${escape(item.id)}">${icon("edit")}편집</button>
       </div>
       <div class="detail-linkrow">
         <button type="button" data-action="copy" data-copy="${escape(addr)}">주소 복사</button>
@@ -627,8 +688,6 @@ function renderItemDetail() {
         ${lang === "ja" ? `<button type="button" data-action="copy" data-copy="${escape(japaneseNameOf(item))}">일어명 복사</button>` : ""}
       </div>
       <div class="detail-foot">
-        <button type="button" data-action="detail-edit" data-id="${escape(item.id)}">편집</button>
-        <span class="dot">·</span>
         <button type="button" data-action="detail-move" data-id="${escape(item.id)}">다른 날로 옮기기</button>
         <span class="dot">·</span>
         <button type="button" class="danger" data-action="detail-delete" data-id="${escape(item.id)}">삭제</button>
@@ -1039,7 +1098,7 @@ function openOfflinePrep() {
   $("#sheet-body").innerHTML = `
     ${sheetHeadHtml("오프라인 준비", "출국 준비", "인터넷에 연결한 상태로 한 번 열어 두면 오프라인에서도 쓸 수 있어요")}
     <div class="sheet-pad">
-      <p>웹 앱은 한 번 열면 이후 오프라인에서도 동작합니다.</p>
+      <p>웹 앱은 한 번 열면 이후 오프라인에서도 동작해요.</p>
       <p class="meta detail-block">이 기기에 저장된 티켓 ${t}건 · 예약 ${r}건. 일정·쇼핑·체크리스트도 함께 저장돼요.</p>
     </div>`;
   openSheet();
@@ -1064,13 +1123,7 @@ function itemPointOf(trip) {
 }
 
 // 길안내(5곳씩)와 같은 동선을 KML 한 장으로도 낸다. 구글 지도 경유지 제한이 없다.
-function kmlRow(trip, dayIndex) {
-  return `<div class="kml-row">
-    <button type="button" class="button--outline" data-action="kml-download" data-day="${dayIndex}">지도 한 장으로 (KML)</button>
-    <button type="button" class="button--outline" data-action="kml-download" data-day="">전체 동선 KML</button>
-  </div>`;
-}
-
+// KML 버튼은 아래 openDayRoute 시트 안에 있다.
 function openDayRoute(dayIndex) {
   const trip = activeTrip();
   const place = String(trip.place || "").trim();
@@ -1148,7 +1201,7 @@ function openRecalcPreview() {
       }).join("")}</ul>`
     : `<p class="meta">바뀌는 일정이 없어요</p>`;
   $("#sheet-body").innerHTML = `
-    ${sheetHeadHtml("일정", "시간 정리 미리보기", day + "일차 · 앞 일정 시간과 이동 시간에 맞춰 다시 계산합니다")}
+    ${sheetHeadHtml("일정", "시간 정리 미리보기", day + "일차 · 앞 일정 시간과 이동 시간에 맞춰 다시 계산해요")}
     <div class="sheet-pad">${warnings}${list}</div>
     <div class="ai-bottom">
       <div class="ai-bottom-row">
@@ -1394,10 +1447,16 @@ document.addEventListener("click", event => {
   const trip = activeTrip();
   switch (action) {
     case "status-toggle": statusOpen = !statusOpen; render(); break;
-    case "spots-open": openSpots(); break;
+    case "more-menu": openMoreMenu(); break;
+    case "spots-open": closeDialog(); openSpots(); break;
     case "day-route": openDayRoute(day); break;
-    case "mates-locate": openMatesLocate(); break;
-    case "offline-prep": openOfflinePrep(); break;
+    case "mates-locate": closeDialog(); openMatesLocate(); break;
+    case "offline-prep": closeDialog(); openOfflinePrep(); break;
+    case "flag-toggle":
+      flagOpenDay = flagOpenDay === Number(btn.dataset.day) ? null : Number(btn.dataset.day);
+      render();
+      break;
+    case "flag-clear": clearItemFlag(btn.dataset.id); break;
     case "recalc-day": openRecalcPreview(); break;
     case "recalc-apply": applyRecalcPreview(); break;
     case "recalc-cancel": closeSheet(); break;

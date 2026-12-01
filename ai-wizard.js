@@ -84,9 +84,9 @@ const aiWizard = (() => {
     return joined([draft.companion, count && `${count}명`, ages && `아이 ${ages}세`]);
   }
 
-  // ---- 현재 여행과 지난 입력 비교 -------------------------------------------
-  let restoreOffer = false;
-  let restoreSettledFor = "";
+  // ---- 현재 여행과 지난 입력 -----------------------------------------------
+  // 지난번에 저장한 입력을 불러왔으면 맨 위에 한 줄로 알리고 [비우기]를 준다.
+  let restoredDraft = false;
 
   function draftFilled() {
     return Object.values(draft).some(value =>
@@ -100,30 +100,18 @@ const aiWizard = (() => {
       return { place: clean(trip.place), start: clean(trip.startDate), end: clean(trip.endDate) };
     } catch { return null; }
   }
-  function tripSignature(trip) { return trip ? [trip.place, trip.start, trip.end].join("|") : ""; }
-  function draftDiffers(trip) {
-    if (!trip) return false;
-    const place = clean(draft.place);
-    if (place && trip.place && place.toLowerCase() !== trip.place.toLowerCase()) return true;
-    if (draft.undecided || !(trip.start || trip.end)) return false;
-    const start = clean(draft.start);
-    const end = clean(draft.end);
-    return !!((start || end) && (start !== trip.start || end !== trip.end));
-  }
+  // 입력이 비어 있으면 지금 여행 조건으로 시작점만 채운다(불러온 입력이 아님으로 표시).
   function seedDraft() {
-    restoreOffer = false;
+    if (draftFilled()) return;
     const trip = currentTripInfo();
     if (!trip) return;
-    if (!draftFilled()) {
-      if (!trip.place && !trip.start && !trip.end) return;
-      if (trip.place) draft.place = trip.place;
-      if (trip.start) draft.start = trip.start;
-      if (trip.end) draft.end = trip.end;
-      if (trip.start || trip.end) draft.undecided = false;
-      write(draftKey, draft);
-      return;
-    }
-    restoreOffer = draftDiffers(trip) && restoreSettledFor !== tripSignature(trip);
+    if (!trip.place && !trip.start && !trip.end) return;
+    if (trip.place) draft.place = trip.place;
+    if (trip.start) draft.start = trip.start;
+    if (trip.end) draft.end = trip.end;
+    if (trip.start || trip.end) draft.undecided = false;
+    restoredDraft = false;
+    write(draftKey, draft);
   }
   // 아까 AI로 보냈지만 답을 아직 못 받은 요청이 있으면 폼 맨 위에 조용히 알린다.
   // (예전에는 마법사를 열면 곧바로 '복사한 뒤 돌아오세요' 화면으로 넘어갔다 — 이제는 항상 폼부터.)
@@ -134,11 +122,11 @@ const aiWizard = (() => {
       <div style="display:flex;gap:4px;flex-wrap:wrap">${button("pending-paste", "받은 답 붙여넣기", "ai-outline")}${button("pending-dismiss", "지우기", "ai-text")}</div></div>`;
   }
   function restoreBanner() {
-    if (!restoreOffer) return "";
+    if (!restoredDraft) return "";
     const summary = joined([clean(draft.place), draft.undecided ? "날짜 미정" : shortDates(draft.start, draft.end)]);
-    return `<div class="ai-restore" role="status" style="display:grid;gap:8px;padding:10px 12px;border:1px solid var(--outline-variant);border-radius:12px;background:var(--surface-container)">
-      <p style="margin:0;font-size:.875rem;line-height:1.5">지난번 입력을 불러왔어요${summary ? ` (${escape(summary)})` : ""}</p>
-      <div style="display:flex;gap:4px;flex-wrap:wrap">${button("keep-draft", "이어서 하기", "ai-outline")}${button("start-fresh", "새로 시작", "ai-text")}</div></div>`;
+    return `<div class="ai-restore" role="status" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;padding:10px 12px;border:1px solid var(--outline-variant);border-radius:12px;background:var(--surface-container)">
+      <p style="margin:0;font-size:.875rem;line-height:1.5;flex:1 1 220px">지난번 입력을 불러왔어요${summary ? ` (${escape(summary)})` : ""}</p>
+      ${button("clear-draft", "비우기", "ai-text")}</div>`;
   }
   function formReady() {
     if (!clean(draft.place)) return false;
@@ -358,7 +346,7 @@ const aiWizard = (() => {
     const target = AI_TARGETS.find(t => t.key === pending?.target) || currentAiTarget();
     scroller.innerHTML = `<div class="ai-waiting"><h2 tabindex="-1">답변을 복사한 뒤 돌아오세요</h2>
       ${message ? `<p role="status">${escape(message)}</p>` : ""}<p>${pasteHint}</p>
-      <p class="ai-tip">AI와 대화로 일정을 고쳐도 돼요. 다 고친 뒤 “최종 일정 JSON 전체로 다시 줘”라고 하고, 그 마지막 답만 복사해 오세요.</p>
+      <p class="ai-tip">AI와 대화로 일정을 고쳐도 돼요. 다 고친 뒤 “최종 일정 전체로 다시 줘”라고 하고, 그 마지막 답만 복사해 오세요.</p>
       ${button("copy-final", "‘최종 일정 다시 줘’ 복사", "ai-text", "content_copy")}
       ${button("paste", "붙여넣기", "ai-primary", "content_paste")}
       ${button("recopy", "요청 다시 복사", "ai-outline", "content_copy")}${pending?.showLink ? externalLink(target) : ""}
@@ -407,6 +395,7 @@ const aiWizard = (() => {
       wizard.showModal();
     }
     // 항상 조건 폼부터 연다. 아까 보낸 요청이 있으면 폼 위 배너로만 알려 준다(예전엔 대기 화면으로 넘어갔다).
+    restoredDraft = draftFilled();
     seedDraft();
     showForm(index);
     if (view !== "form" || step === 0) wizard.querySelector("#ai-wizard-title").focus({ preventScroll: true });
@@ -510,107 +499,266 @@ const aiWizard = (() => {
     }
   }
 
-  // 로그인돼 있을 때: 중간 서버(ai-ask Edge Function)가 여행 JSON 을 받아 온다.
-  // 규격: docs/review/ai-ask-server-spec-2026-12-01.md 5장
-  const DIRECT_TIMEOUT_MS = 160000;
+  // 로그인돼 있을 때: 서버(ai-ask Edge Function)가 여행 틀과 하루 일정을 나눠 만든다.
+  // 규격: docs/review/ai-structure-spec-2026-12-02.md 4·7장
+  const FATAL_CODES = new Set(["login", "not_allowed", "update_app", "bad_request", "rules",
+    "total_limit", "user_limit", "attempt_limit", "cancelled"]);
 
-  function directError(status, code) {
-    const useSend = `‘${currentAiTarget().label}로 보내기’를 써 주세요`;
-    if (status === 401 || code === "login") return "다시 로그인해 주세요";
-    if (code === "user_limit") return `오늘은 여기까지 쓸 수 있어요 (하루 30번). ${useSend}`;
-    if (code === "total_limit") return `오늘 서버 사용량이 다 찼어요. ${useSend}`;
-    if (code === "too_long") return "요청이 너무 길어요";
-    if (code === "timeout") return `AI 답이 늦어요. 여행 기간을 줄이거나 ${useSend}`;
-    return `AI 서버 오류예요. ${useSend}`;
+  function isCancelled(error) { return !!error && error.code === "cancelled"; }
+  function isFatal(error) { return !!error && FATAL_CODES.has(error.code); }
+
+  function errorMessage(error) {
+    if (error instanceof SyntaxError) return "AI 답을 읽지 못했어요. 다시 시도해 주세요";
+    if (error && error.code === "network") return "AI 서버에 연결하지 못했어요";
+    return XO_AI_CALL.message(error && error.code);
   }
 
-  // 서버(ai-ask Edge Function) 한 번 호출 — 답 텍스트를 돌려주고, 실패하면 {status, code} 를 던진다.
-  async function callServer(promptText, signal) {
-    let token = "";
-    try { token = await XO_CLOUD.validToken(); } catch { token = ""; }
-    if (!token) throw { status: 401, code: "login" };
-    const res = await fetch(XO_CLOUD.SUPABASE_URL + "/functions/v1/ai-ask", {
-      method: "POST",
-      headers: {
-        apikey: XO_CLOUD.KEY,
-        Authorization: "Bearer " + token,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ prompt: promptText }),
-      signal,
+  function ensureLive(ui) {
+    if (ui && ui.signal.aborted) throw { status: 0, code: "cancelled" };
+  }
+
+  function todayIso() {
+    const now = new Date();
+    return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"),
+      String(now.getDate()).padStart(2, "0")].join("-");
+  }
+
+  function addDaysIso(iso, count) {
+    const date = new Date(iso + "T00:00:00Z");
+    if (Number.isNaN(date.getTime())) return iso;
+    date.setUTCDate(date.getUTCDate() + count);
+    return date.toISOString().slice(0, 10);
+  }
+
+  // 날짜·요일은 모델의 날짜 함수로 만든다. AI 에게 맡기지 않는다.
+  function tripDayList() {
+    const count = Math.max(0, Number.isInteger(nights()) ? nights() : 1);
+    const start = /^\d{4}-\d{2}-\d{2}$/.test(clean(draft.start)) ? clean(draft.start) : todayIso();
+    const end = /^\d{4}-\d{2}-\d{2}$/.test(clean(draft.end)) ? clean(draft.end) : addDaysIso(start, count);
+    try {
+      if (typeof model !== "undefined" && model && typeof model.newTrip === "function") {
+        return model.newTrip({ place: clean(draft.place), startDate: start, endDate: end }).days
+          .map(day => ({ index: day.index, date: day.date, weekday: day.weekday }));
+      }
+    } catch { /* 날짜 계산 실패 시 아래 한 일차로 */ }
+    return [{ index: 1, date: start, weekday: "" }];
+  }
+
+  function tripConditions() {
+    const days = tripDayList();
+    return {
+      place: clean(draft.place),
+      startDate: days.length ? days[0].date : "",
+      endDate: days.length ? days[days.length - 1].date : "",
+      days,
+      density: clean(draft.density) || "보통",
+      interests: selected("interests"),
+      travelers: travelers(),
+      stay: clean(draft.hotel),
+    };
+  }
+
+  function createJob() {
+    const conditions = tripConditions();
+    const days = conditions.days.map(day => ({ ...day }));
+    return {
+      conditions: { ...conditions, days },
+      days,
+      meta: null,
+      dayItems: days.map(() => undefined),
+      previousTitles: [],
+    };
+  }
+
+  function parseMeta(answer) {
+    const data = JSON.parse(extractJson(answer));
+    if (!data || typeof data !== "object" || Array.isArray(data)) throw new SyntaxError("trip_meta");
+    data.items = [];
+    return data;
+  }
+
+  // 그날 답을 코드로 바로잡는다(앱 normalizeDayItems 와 같은 규칙) — day 는 요청한 일차로,
+  // id 는 d{day}-{두자리 순번} 으로 다시 매겨 일차끼리 겹치지 않게 한다.
+  function parseDayItems(answer, dayIndex) {
+    const data = JSON.parse(extractJson(answer));
+    const items = Array.isArray(data) ? data : data && Array.isArray(data.items) ? data.items : null;
+    if (!items) throw new SyntaxError("trip_day");
+    const out = [];
+    items.forEach(item => {
+      if (!item || typeof item !== "object") return;
+      const title = clean(item.title);
+      const time = clean(item.time);
+      if (!title || !time) return; // 제목·시각이 없는 항목은 버린다.
+      item.day = dayIndex;
+      item.title = title;
+      item.id = `d${dayIndex}-${String(out.length + 1).padStart(2, "0")}`;
+      if (!clean(item.cat)) item.cat = "ETC";
+      out.push(item);
     });
-    const data = await res.json().catch(() => null);
-    if (!res.ok) throw { status: res.status, code: (data && data.error) || "" };
-    return (data && data.text) || "";
+    return out;
+  }
+
+  function parseFixItems(answer) {
+    try {
+      const data = JSON.parse(extractJson(answer));
+      return Array.isArray(data) ? data : data && Array.isArray(data.items) ? data.items : null;
+    } catch { return null; }
+  }
+
+  function mergeItems(job) {
+    const items = [];
+    job.dayItems.forEach(list => { if (Array.isArray(list)) items.push(...list); });
+    return items;
+  }
+
+  // 받은 일정의 items 를 합치고 날짜는 앱이 계산한 값으로 바로잡는다.
+  function buildTripData(job) {
+    const data = { ...job.meta, items: mergeItems(job) };
+    const answers = new Map((Array.isArray(job.meta.days) ? job.meta.days : [])
+      .map(day => [Number(day && day.index), day]));
+    data.days = job.conditions.days.map(day => {
+      const answer = answers.get(day.index) || {};
+      return { ...day, headline: clean(answer.headline), summary: clean(answer.summary) };
+    });
+    data.startDate = job.conditions.startDate;
+    data.endDate = job.conditions.endDate;
+    return data;
+  }
+
+  async function fillItems(items, languageCode, signal) {
+    if (!globalThis.XO_GEO || !Array.isArray(items) || !items.length) return;
+    await XO_GEO.fillItems(items, { languageCode, signal });
+  }
+
+  // 한 일차. 실패하면 한 번 더, 그래도 실패면 null 로 두고 계속.
+  async function makeDay(job, day, index, call) {
+    const categories = Array.isArray(job.meta && job.meta.categories)
+      ? job.meta.categories.filter(item => item && item.key).map(item => ({ key: item.key, label: item.label || item.key }))
+      : undefined;
+    const data = {
+      ...job.conditions,
+      day: day.index,
+      date: day.date,
+      weekday: day.weekday,
+      stay: job.conditions.stay,
+      categories,
+      previousTitles: job.previousTitles.slice(-60),
+    };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const items = parseDayItems(await call("trip_day", data, ""), day.index);
+        job.previousTitles.push(...items.map(item => clean(item.title)).filter(Boolean));
+        job.dayItems[index] = items;
+        return items;
+      } catch (error) {
+        if (isCancelled(error) || isFatal(error)) throw error;
+      }
+    }
+    job.dayItems[index] = null;
+    return null;
   }
 
   async function direct() {
     if (sending || !validate()) return;
     sending = true;
-    const directButton = wizard.querySelector("[data-ai=direct]");
-    const directLabel = directButton?.querySelector("span");
-    const setLabel = value => { if (directLabel) directLabel.textContent = value; };
-    if (directButton) {
-      directButton.disabled = true;
-      setLabel("AI가 만드는 중… (1~2분)");
-    }
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), DIRECT_TIMEOUT_MS);
+    try { await runJob(createJob()); }
+    finally { sending = false; }
+  }
+
+  async function directRetry(job) {
+    if (sending) return;
+    sending = true;
+    try { await runJob(job); }
+    finally { sending = false; }
+  }
+
+  // 실패한 단계부터 이어서 만든다. 이미 받은 일차는 다시 부르지 않는다.
+  async function runJob(job) {
+    const ui = XO_AI_PROGRESS.open({
+      title: "AI가 여행을 만들고 있어요",
+      steps: ["여행 틀", ...job.days.map(day => `${day.index}일차`)],
+    });
+    const call = (mode, data, request) => XO_AI_CALL.call(mode, data, request, { signal: ui.signal });
     try {
-      let raw;
-      try {
-        raw = await callServer(prompt(), controller.signal);
-      } catch (error) {
-        // 시간 초과(AbortError)·연결 실패·서버 오류 모두 directError 로 안내.
-        toast(error && typeof error === "object" && "status" in error ?
-          directError(error.status, error.code) : directError(0, "timeout"));
-        return;
+      if (!job.meta) {
+        ui.step(0);
+        job.meta = parseMeta(await call("trip_meta", job.conditions, ""));
       }
-      let result;
-      try { result = parse(raw, "new"); }
-      catch {
-        toast(`AI 답을 읽지 못했어요. 다시 해 보거나 ‘${currentAiTarget().label}로 보내기’를 써 주세요`);
-        return;
+      for (let index = 0; index < job.days.length; index += 1) {
+        if (job.dayItems[index] !== undefined) continue;
+        ui.step(index + 1);
+        const dayItems = await makeDay(job, job.days[index], index, call);
+        // 그 일차 답을 받은 직후 그 일차 항목만 좌표를 구한다(전체를 한 번에 넘기지 않는다).
+        if (dayItems) {
+          await fillItems(dayItems, clean(job.meta.languageCode), ui.signal);
+          ensureLive(ui);
+        }
       }
-      // 걸린 일정이 남아 있으면 고치기 요청을 다시 보낸다(첫 답 포함 최대 3번).
-      const check = globalThis.XO_AI_CHECK;
-      let calls = 1;
-      while (check && calls < 3) {
-        const flagged = check.flaggedItems(result.data.items);
-        if (!flagged.length) break;
-        setLabel(`확인 필요 ${flagged.length}곳 다시 확인하는 중… (${calls + 1}/3)`);
-        let answer;
-        try {
-          answer = await callServer(check.fixTripPrompt({
-            place: clean(draft.place),
-            startDate: clean(draft.start),
-            endDate: clean(draft.end),
-          }, flagged), controller.signal);
-        } catch { break; }
+      ui.step(job.days.length + 1, "위치 확인");
+      const items = mergeItems(job);
+      let flagged = XO_AI_CHECK.check(items, { newTrip: true }).flagged;
+      // 다시 묻기는 고칠 수 있는 이유만, 최대 2번. 같은 것이 남으면 멈춘다.
+      for (let round = 0; round < 2; round += 1) {
+        const retry = XO_AI_CHECK.retryable(flagged);
+        if (!retry.length) break;
+        ui.step(job.days.length + 2, "다시 확인");
         let fixed;
-        try { fixed = JSON.parse(extractJson(answer)); } catch { break; }
-        if (!fixed || !Array.isArray(fixed.items)) break;
-        calls += 1;
-        // id 가 같은 일정은 AI 가 고친 객체로 통째로 바꾼다. 없는 id 는 무시.
-        const byId = new Map();
-        fixed.items.forEach(item => {
-          if (item && typeof item === "object" && item.id != null) byId.set(String(item.id), item);
-        });
-        result.data.items = result.data.items.map(item =>
-          (item && byId.get(String(item.id))) || item);
-        result.data.items.forEach(item => check.clearFlag(item));
-        const flaggedCount = check.flagItems(result.data.items, null, { newTrip: true });
-        result = { data: result.data, trip: model.parseTrip(result.data), flagged: flaggedCount };
+        try {
+          fixed = parseFixItems(await call("fix",
+            XO_AI_CHECK.fixData(clean(job.conditions.place), items, retry), ""));
+        } catch (error) {
+          if (isCancelled(error) || isFatal(error)) throw error;
+          break;
+        }
+        if (!fixed) break;
+        const changed = XO_AI_CHECK.mergeFix(items, fixed);
+        if (!changed.length) break;
+        await fillItems(items.filter(item => changed.includes(item.id)), clean(job.meta.languageCode), ui.signal);
+        ensureLive(ui);
+        const next = XO_AI_CHECK.check(items, { newTrip: true }).flagged;
+        const same = XO_AI_CHECK.sameAsBefore(flagged, next);
+        flagged = next;
+        if (same) break;
       }
-      preview(result, "new", raw, "server");
-    } finally {
-      clearTimeout(timer);
-      sending = false;
-      if (directButton && directButton.isConnected) {
-        directButton.disabled = false;
-        setLabel("AI에게 보내기");
-      }
+      ensureLive(ui);
+      const data = buildTripData(job);
+      const trip = model.parseTrip(data);
+      ui.close();
+      preview({ data, trip, flagged: flagged.length }, "new", "", "server", { job });
+    } catch (error) {
+      if (isCancelled(error) || ui.signal.aborted) { ui.close(); return; }
+      ui.fail(errorMessage(error), () => directRetry(job));
     }
+  }
+
+  // 미리보기의 "그날만 다시" — 실패한 그 일차만 서버에 다시 묻는다.
+  async function retryDay(dayIndex) {
+    const current = previewed;
+    const job = current && current.job;
+    if (!job || sending) return;
+    const index = job.days.findIndex(day => day.index === dayIndex);
+    if (index < 0 || job.dayItems[index] !== null) return;
+    sending = true;
+    const ui = XO_AI_PROGRESS.open({
+      title: "AI가 일정을 만들고 있어요",
+      steps: [`${dayIndex}일차`, "위치 확인"],
+    });
+    const call = (mode, data, request) => XO_AI_CALL.call(mode, data, request, { signal: ui.signal });
+    try {
+      const items = await makeDay(job, job.days[index], index, call);
+      if (!items) { ui.fail(`${dayIndex}일차를 만들지 못했어요`, () => retryDay(dayIndex)); return; }
+      ui.step(1);
+      await fillItems(items, clean(job.meta.languageCode), ui.signal);
+      ensureLive(ui);
+      const data = buildTripData(job);
+      const flagged = XO_AI_CHECK.check(data.items, { newTrip: true }).flagged;
+      const trip = model.parseTrip(data);
+      ui.close();
+      preview({ data, trip, flagged: flagged.length }, current.mode, current.raw, "server", { job });
+    } catch (error) {
+      if (isCancelled(error)) { ui.close(); return; }
+      ui.fail(errorMessage(error), () => retryDay(dayIndex));
+    } finally { sending = false; }
   }
 
   function afterCopy(request) {
@@ -648,17 +796,17 @@ const aiWizard = (() => {
     if (mode === "received" && !Array.isArray(data?.items) && !Array.isArray(data?.days)) {
       throw new SyntaxError("일정 파일을 읽을 수 없어요.");
     }
-    // 적용 전에 좌표·거리·시간 겹침을 코드로 검사한다(지어낸 장소 걸러내기).
+    // 적용 전에 거리·시간 겹침을 코드로 검사한다(지어낸 장소 걸러내기).
     const flagged = globalThis.XO_AI_CHECK && data && Array.isArray(data.items)
-      ? globalThis.XO_AI_CHECK.flagItems(data.items, null, { newTrip: true })
+      ? globalThis.XO_AI_CHECK.check(data.items, { newTrip: true }).flagged.length
       : 0;
     const trip = model.parseTrip(data);
     if (mode !== "received" && !trip.items.length) throw new SyntaxError(formatError);
     return { data, trip, flagged };
   }
 
-  // AI answers usually wrap the JSON in prose and/or a ```json fence. Pull out the object:
-  // prefer a fenced block, else the outermost {...}; also undo “smart quotes” some chat UIs add.
+  // AI 답은 설명문이나 ```json 울타리로 감싸 오기도 한다. JSON 객체만 꺼낸다.
+  // 따옴표는 그대로 parse 해 보고, 실패할 때만 둥근 따옴표·복사용 이스케이프를 고친다.
   function extractJson(raw) {
     let text = String(raw).trim();
     const fence = text.match(/```(?:json|JSON)?\s*([\s\S]*?)```/);
@@ -666,13 +814,17 @@ const aiWizard = (() => {
     const start = text.indexOf("{");
     const end = text.lastIndexOf("}");
     if (start >= 0 && end > start) text = text.slice(start, end + 1);
-    text = text.replace(/[“”]/g, '"');
-    // ChatGPT 의 '복사' 버튼은 마크다운으로 복사해 \[ \] \_ 처럼 \ 를 붙인다. JSON 이 안 읽히면 그것만 걷어 낸다.
-    try { JSON.parse(text); } catch {
-      const plain = text.replace(/\\([\[\]_*#`~>+\-.!(){}|])/g, "$1");
-      try { JSON.parse(plain); return plain; } catch {}
-    }
+    if (isJsonText(text)) return text;
+    const straight = text.replace(/[“”]/g, '"');
+    if (isJsonText(straight)) return straight;
+    // ChatGPT 의 '복사' 버튼은 마크다운으로 복사해 \[ \] \_ 처럼 \ 를 붙인다.
+    const plain = straight.replace(/\\([\[\]_*#`~>+\-.!(){}|])/g, "$1");
+    if (isJsonText(plain)) return plain;
     return text;
+  }
+
+  function isJsonText(value) {
+    try { JSON.parse(value); return true; } catch { return false; }
   }
 
   function fingerprint(raw) {
@@ -682,7 +834,7 @@ const aiWizard = (() => {
   }
 
   let previewed;
-  function preview(result, entryMode, raw, source) {
+  function preview(result, entryMode, raw, source, extra) {
     const { trip } = result;
     const mode = entryMode === "edit" && !isAiEdit(raw, trip) ? "new" : entryMode;
     const days = new Map(trip.days.map(d => [d.index, []]));
@@ -690,16 +842,30 @@ const aiWizard = (() => {
       if (!days.has(item.day)) days.set(item.day, []);
       days.get(item.day).push(item);
     }
+    // 서버가 만들지 못한 일차는 미리보기에서 바로 다시 부를 수 있게 한다.
+    const job = extra && extra.job;
+    const failed = new Set();
+    if (job) job.days.forEach((day, index) => { if (job.dayItems[index] === null) failed.add(day.index); });
     const rows = [...days].sort(([a], [b]) => a - b).map(([index, items]) => {
+      if (failed.has(index)) {
+        return `<li><strong>${index}일차 · 만들지 못함</strong>
+          <span>${index}일차를 만들지 못했어요</span>
+          <button type="button" class="ai-outline" data-ai="retry-day" data-day="${index}" style="margin-top:6px;min-height:44px">그날만 다시</button></li>`;
+      }
       const first = [...items].sort((a, b) => (model.itemMinutes(a) ?? Infinity) - (model.itemMinutes(b) ?? Infinity))[0];
       return `<li><strong>${index}일차 · ${items.length}곳</strong>
         <span>${first ? `첫 일정 ${escape(joined([first.time, first.title], " "))}` : "예정된 일정 없음"}</span></li>`;
     }).join("");
     const title = mode === "received" ? "받은 일정 미리보기" : "AI가 만든 일정을 찾았어요";
-    const flaggedNote = result.flagged > 0
-      ? `<p class="ai-inline-error" role="status">확인 필요 ${result.flagged}곳 — 적용한 뒤 지도에서 확인해 주세요</p>`
+    const flaggedItems = trip.items.filter(item => String(item.flag || "").trim());
+    const flaggedNote = flaggedItems.length
+      ? `<div class="flag-preview">
+        <p class="flag-preview-title">확인이 필요한 곳 ${flaggedItems.length}곳</p>
+        <p class="meta">AI가 확인하지 못했거나 위치가 이상한 곳이에요. 적용한 뒤 지도에서 확인하고 [확인했어요]를 눌러 주세요.</p>
+        <ul class="flag-preview-list">${flaggedItems.map(item => `<li><strong>${item.day}일차 · ${escape(item.title)}</strong><span class="meta">${escape(item.flag)}</span></li>`).join("")}</ul>
+      </div>`
       : "";
-    previewed = { ...result, mode, raw };
+    previewed = { ...result, mode, raw, job: job || null };
     showSheet(title, `<p class="ai-trip-name">${escape(trip.title)}</p>
       <p class="ai-sheet-meta">${escape(joined([trip.dateRange, `${days.size}일 · 일정 ${trip.items.length}건`]))}</p>`,
       `${flaggedNote}<ul class="ai-day-list">${rows}</ul>`,
@@ -772,7 +938,7 @@ const aiWizard = (() => {
 
   function openPaste(mode, initial = "", problem = false) {
     const answer = mode !== "received";
-    showSheet(answer ? "AI가 만든 일정 붙여넣기" : "일정 붙여넣기", "", `
+    showSheet(answer ? "AI 답 붙여넣기" : "일정 붙여넣기", "", `
       <form id="ai-paste-form" class="ai-paste-form">
         <input type="hidden" name="mode" value="${mode}">
         <p>${answer ? pasteHint : "받은 일정 내용을 붙여넣어 주세요."}</p>
@@ -865,27 +1031,13 @@ const aiWizard = (() => {
         setPending(null);
         control.closest(".ai-restore")?.remove();
         return;
-      case "keep-draft":
-        restoreOffer = false;
-        restoreSettledFor = tripSignature(currentTripInfo());
-        control.closest(".ai-restore")?.remove();
-        wizard.querySelector("#ai-section-0")?.focus({ preventScroll: true });
-        return;
-      case "start-fresh": {
-        const trip = currentTripInfo();
+      case "clear-draft":
         draft = {};
-        if (trip) {
-          if (trip.place) draft.place = trip.place;
-          if (trip.start) draft.start = trip.start;
-          if (trip.end) draft.end = trip.end;
-          if (trip.start || trip.end) draft.undecided = false;
-        }
-        restoreOffer = false;
-        restoreSettledFor = tripSignature(trip);
-        write(draftKey, draft);
+        restoredDraft = false;
+        write(draftKey, null);
         showForm(0);
+        wizard.querySelector("#ai-place").focus({ preventScroll: true });
         return;
-      }
       case "previous": goTo(step - 1); return;
       case "next":
         if (step !== 0 || validate()) goTo(step + 1);
@@ -952,6 +1104,7 @@ const aiWizard = (() => {
         manualRequest = null;
         break;
       case "received-paste": openPaste("received"); break;
+      case "retry-day": retryDay(Number(control.dataset.day)); break;
       case "apply": apply(control); break;
       case "retry":
         if (pending) setPending({ ...pending, seen: fingerprint(previewed.raw.trim()) });
@@ -971,5 +1124,5 @@ const aiWizard = (() => {
   document.addEventListener("visibilitychange", resume);
   window.addEventListener("focus", resume);
   window.addEventListener("pageshow", resume);
-  return { open, received, paste };
+  return { open, received, paste, parseDayItems };
 })();

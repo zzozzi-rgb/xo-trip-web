@@ -15,19 +15,22 @@ globalThis.XO_AI_PATCH = (() => {
   const IGNORE = Symbol("ignore");
 
   // update·add 에서 받는 필드와 미리보기 라벨(규격 4장 순서).
+  // lat·lon 은 받지 않는다 — 좌표는 앱이 주소로 구한다.
   const FIELD_ORDER = [
     "day", "time", "cat", "title", "route", "cost", "status", "statusTone",
-    "memo", "mapQuery", "durationMinutes", "isFixedTime", "lat", "lon",
-    "nameLocal", "address",
+    "memo", "mapQuery", "durationMinutes", "isFixedTime",
+    "nameLocal", "address", "sourceUrl", "unverified",
   ];
   const FIELD_LABELS = {
     day: "일차", time: "시간", cat: "분류", title: "이름", route: "이동",
     cost: "비용", status: "상태", statusTone: "상태 색", memo: "메모",
     mapQuery: "지도 검색어", durationMinutes: "머무는 시간", isFixedTime: "시간 고정",
-    lat: "위도", lon: "경도", nameLocal: "현지어 이름", address: "주소",
+    nameLocal: "현지어 이름", address: "주소", sourceUrl: "출처", unverified: "확인 못 함",
   };
   const TONES = new Set(["none", "alert", "positive", "info", "warn", "muted"]);
-  const STRING_FIELDS = new Set(["title", "route", "status", "memo", "mapQuery", "nameLocal", "address"]);
+  const STRING_FIELDS = new Set([
+    "title", "route", "status", "memo", "mapQuery", "nameLocal", "address", "sourceUrl", "unverified",
+  ]);
 
   const intOr = (value, fallback) => {
     const n = Number(value);
@@ -44,12 +47,19 @@ globalThis.XO_AI_PATCH = (() => {
     const start = value.indexOf("{");
     const end = value.lastIndexOf("}");
     if (start >= 0 && end > start) value = value.slice(start, end + 1);
-    value = value.replace(/[“”]/g, '"');
-    try { JSON.parse(value); } catch {
-      const plain = value.replace(/\\([\[\]_*#`~>+\-.!(){}|])/g, "$1");
-      try { JSON.parse(plain); return plain; } catch {}
-    }
+    // 정상 JSON 은 손대지 않는다 — 문자열 안의 “ ” ‘ ’ 를 바꾸면 오히려 깨진다.
+    if (isJsonText(value)) return value;
+    // 읽지 못할 때만 둥근 따옴표를 곧은 따옴표로 바꿔 다시 본다.
+    const straight = value.replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
+    if (isJsonText(straight)) return straight;
+    // 그다음 ChatGPT 복사용 이스케이프(\[ \])를 한 번 풀어 본다.
+    const plain = straight.replace(/\\([\[\]_*#`~>+\-.!(){}|])/g, "$1");
+    if (isJsonText(plain)) return plain;
     return value;
+  }
+
+  function isJsonText(value) {
+    try { JSON.parse(value); return true; } catch { return false; }
   }
 
   function readObject(raw) {
@@ -163,6 +173,8 @@ globalThis.XO_AI_PATCH = (() => {
       }
       case "nameLocal": return text(item.nameLocal);
       case "address": return text(item.address);
+      case "sourceUrl": return text(item.sourceUrl);
+      case "unverified": return text(item.unverified);
       default: return undefined;
     }
   }
@@ -253,6 +265,7 @@ globalThis.XO_AI_PATCH = (() => {
       removedIds: new Set(),
       addCount: 0,
       addedItems: [],
+      checkUpdateIds: new Set(),
     };
   }
 
@@ -269,6 +282,7 @@ globalThis.XO_AI_PATCH = (() => {
     const next = { ...current };
     const fields = [];
     let movedDay = false;
+    let placeChanged = false;
     FIELD_ORDER.forEach(name => {
       if (!has(entry, name)) return;
       const value = cleanField(name, entry[name], ctx);
@@ -283,8 +297,11 @@ globalThis.XO_AI_PATCH = (() => {
         after: displayValue(name, value, ctx),
       });
       if (name === "day") movedDay = true;
+      if (name === "title" || name === "address" || name === "nameLocal") placeChanged = true;
     });
     if (!fields.length) return;
+    // 장소가 바뀐 update 만 좌표 구하기·검사 대상.
+    if (placeChanged) ctx.checkUpdateIds.add(next.id);
 
     ctx.items[index] = next;
     if (movedDay) {
@@ -351,10 +368,14 @@ globalThis.XO_AI_PATCH = (() => {
       lon: null,
       nameLocal: "",
       address: "",
+      flag: "",
+      sourceUrl: "",
+      unverified: "",
       together: false,
       togetherMates: [],
     };
 
+    // AI 가 준 lat·lon 은 버린다 — 좌표는 주소로 구한다.
     FIELD_ORDER.forEach(name => {
       if (name === "day" || name === "time" || name === "cat" || name === "title") return;
       if (!has(entry, name)) return;
@@ -368,7 +389,7 @@ globalThis.XO_AI_PATCH = (() => {
     ctx.addCount += 1;
     const at = insertIndexFor(ctx.items, day, time);
     ctx.items.splice(at, 0, item);
-    // 변경 목록은 apply() 가 검사(flagItems) 뒤에 만든다 — 미리보기에 상태가 반영되도록.
+    // 변경 목록은 apply() 가 마지막에 만든다.
     ctx.addedItems.push(item);
   }
 
@@ -414,8 +435,6 @@ globalThis.XO_AI_PATCH = (() => {
     if (!isPatchObject(data)) return null;
 
     const ctx = buildContext(trip, items, wishes, nowMs);
-    // 검사 기준점은 패치 전 기존 일정 전체.
-    const existingItems = ctx.items.slice();
     // remove 에 있는 id 는 update 보다 먼저 표시해 둔다(같은 id 면 remove 우선).
     arr(data.remove).forEach(id => {
       if (typeof id === "string") ctx.removedIds.add(id);
@@ -424,22 +443,30 @@ globalThis.XO_AI_PATCH = (() => {
     arr(data.update).forEach(entry => applyUpdate(entry, ctx));
     arr(data.remove).forEach(id => applyRemove(id, ctx));
     arr(data.add).forEach(entry => applyAdd(entry, ctx));
-    // 새로 생긴 일정을 기존 일정 기준으로 검사한 뒤 add 변경 목록을 만든다.
-    const flagged = globalThis.XO_AI_CHECK && ctx.addedItems.length
-      ? globalThis.XO_AI_CHECK.flagItems(ctx.addedItems, existingItems, { newTrip: false })
-      : 0;
     ctx.addedItems.forEach(item => {
       ctx.changes.push({ kind: "add", id: item.id, title: text(item.title), day: item.day, time: item.time, fields: [] });
     });
     arr(data.wish).forEach(entry => applyWish(entry, ctx));
+
+    // 검사는 좌표 구하기 뒤(2D 흐름)에 한다. 여기서는 대상 id 만 알려 준다.
+    const present = new Set(ctx.items.filter(item => item && typeof item === "object").map(item => item.id));
+    const checkIds = ctx.addedItems.map(item => item.id)
+      .concat([...ctx.checkUpdateIds])
+      .filter(id => present.has(id));
 
     return {
       items: ctx.items,
       wishes: ctx.wishes,
       changes: ctx.changes,
       summary: text(data.summary),
-      flagged,
+      flagged: 0,
+      checkIds,
     };
+  }
+
+  // 항목 중 flag 가 비어 있지 않은 수.
+  function flaggedCount(items) {
+    return arr(items).filter(item => item && typeof item === "object" && text(item.flag).trim() !== "").length;
   }
 
   // ---- 부탁 문구 (규격 3장) ----------------------------------------------
@@ -471,14 +498,12 @@ globalThis.XO_AI_PATCH = (() => {
     const duration = Number(item.durationMinutes);
     if (Number.isFinite(duration)) out.durationMinutes = duration;
     if (item.isFixedTime === true) out.isFixedTime = true;
-    const lat = Number(item.lat);
-    if (item.lat != null && Number.isFinite(lat)) out.lat = lat;
-    const lon = Number(item.lon);
-    if (item.lon != null && Number.isFinite(lon)) out.lon = lon;
     const nameLocal = text(item.nameLocal);
     if (nameLocal) out.nameLocal = nameLocal;
     const address = text(item.address);
     if (address) out.address = address;
+    const sourceUrl = text(item.sourceUrl);
+    if (sourceUrl) out.sourceUrl = sourceUrl;
     return out;
   }
 
@@ -495,8 +520,54 @@ globalThis.XO_AI_PATCH = (() => {
     return out;
   }
 
+  // 서버 patch 모드 data — 지시문은 서버가 ai-rules.js 로 채운다.
   // scopeDay 가 숫자면 그날 일정만(글자 수 절약). null 이면 전체.
+  function promptData(trip, items, wishes, scopeDay) {
+    const safeTrip = trip && typeof trip === "object" ? trip : {};
+    const allItems = arr(items).filter(item => item && typeof item === "object");
+    const scope = Number.isInteger(scopeDay) ? scopeDay : null;
+    const scoped = scope == null ? allItems : allItems.filter(item => Number(item.day) === scope);
+    const categories = arr(safeTrip.categories)
+      .filter(category => category && typeof category === "object" && text(category.key))
+      .map(category => ({ key: category.key, label: text(category.label) || category.key }));
+    return {
+      trip: {
+        where: text(safeTrip.place).trim(),
+        days: arr(safeTrip.days)
+          .filter(day => day && typeof day === "object")
+          .map(day => ({ index: intOr(day.index, 1), date: text(day.date), weekday: text(day.weekday) })),
+        categories,
+      },
+      scope: scope == null ? "전체" : scope + "일차만",
+      items: scoped.map(promptItem),
+      wishes: arr(wishes)
+        .filter(wish => wish && typeof wish === "object")
+        .slice(0, 80)
+        .map(promptWish),
+    };
+  }
+
+  // 서버 지시문이 아직 배포 전이면 옛 문장을 쓴다.
+  function serverTemplate() {
+    const rules = globalThis.XO_AI_RULES;
+    const patch = rules && rules.server && rules.server.modes && rules.server.modes.patch;
+    return patch && typeof patch.template === "string" ? patch.template : "";
+  }
+
   function prompt(trip, items, wishes, scopeDay, request) {
+    const template = serverTemplate();
+    if (template) {
+      // $& 같은 바꿈 표시가 JSON 안에서 해석되지 않도록 함수로 넣는다.
+      const data = JSON.stringify(promptData(trip, items, wishes, scopeDay));
+      const requestText = text(request);
+      return template
+        .replace(/\{\{DATA\}\}/g, () => data)
+        .replace(/\{\{REQUEST\}\}/g, () => requestText);
+    }
+    return legacyPrompt(trip, items, wishes, scopeDay, request);
+  }
+
+  function legacyPrompt(trip, items, wishes, scopeDay, request) {
     const safeTrip = trip && typeof trip === "object" ? trip : {};
     const allItems = arr(items).filter(item => item && typeof item === "object");
     const scope = Number.isInteger(scopeDay) ? scopeDay : null;
@@ -517,13 +588,8 @@ globalThis.XO_AI_PATCH = (() => {
     lines.push('{"xo":"patch/1","summary":"무엇을 바꿨는지 한국어 한 줄","update":[{"id":"기존 id", 바꿀 필드만}],"add":[{새 일정}],"remove":["지울 id"],"wish":[{"id":"살 것 id","nameLocal":"현지어 상품명","note":"한 줄 설명"}]}');
     lines.push("");
     lines.push("규칙:");
-    lines.push("- update 에는 id 와 바뀌는 필드만. 안 바뀌는 일정은 넣지 마.");
-    lines.push('- 필드: day(정수 일차), time("HH:MM" 또는 "-"), cat(아래 분류 key), title, route, cost(정수 또는 null), status, statusTone(none|alert|positive|info|warn|muted), memo, mapQuery, durationMinutes(정수 분), isFixedTime(true/false), lat, lon(소수 6자리), nameLocal(현지어 이름), address(현지어 주소).');
-    lines.push("- 예약 상태: 필요=alert, 예약 완료·확정=positive, 현장 대기=warn, 취소=muted. 예약번호·시간은 memo 맨 앞에.");
-    lines.push("- add 는 day, time, cat, title 필수. 새 장소엔 address 와 lat·lon 도.");
-    lines.push("- together, togetherMates 는 건드리지 마.");
-    lines.push("- 요청과 상관없는 일정은 고치지 마. 할 수 없는 요청이면 update·add·remove 를 비우고 summary 에 이유를 써.");
-    lines.push('- 지어내지 마. 실제로 있는 장소만 넣고, 새 장소의 이름·지점·주소·좌표·영업시간·가격은 검색으로 확인한 것만 써. 확인 못 한 add 는 status "확인 필요", statusTone "alert" 로 두고 memo 맨 앞에 무엇을 확인 못 했는지 써.');
+    // 규칙 줄은 공통 원본(web/dist/shared/ai-rules.js)에서 온다.
+    lines.push(globalThis.XO_AI_RULES.patchRules);
     lines.push("");
 
     const place = text(safeTrip.place).trim();
@@ -556,5 +622,5 @@ globalThis.XO_AI_PATCH = (() => {
     return lines.join("\n");
   }
 
-  return { prompt, isPatch, apply };
+  return { prompt, promptData, isPatch, apply, flaggedCount };
 })();

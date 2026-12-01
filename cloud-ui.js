@@ -13,6 +13,7 @@ globalThis.XO_CLOUD_UI = (() => {
   let pendingRender = false;
   let lastSyncAt = 0;
   let syncTimer = null;
+  let backupRunning = false;
 
   // 소셜 로그인 제공자 — 구글은 준비되면 true 로 바꾸면 한 줄로 열린다.
   const SOCIAL_PROVIDERS = { kakao: true, google: true, "custom:naver": true };
@@ -86,6 +87,137 @@ globalThis.XO_CLOUD_UI = (() => {
     return Math.floor(sec / 60) + "분 전";
   }
 
+  // ---- 자동 백업 ----------------------------------------------------------
+  // 로그인하면 하루 한 번: 이 기기 여행을 서버로 올리고, 서버에만 있는 내 여행을 가져온다.
+  const AUTO_BACKUP_KEY = "xo-cloud-auto-backup";
+  // 마지막으로 올리던 계정 — 다른 계정이면 가져오기만 한다.
+  const BACKUP_OWNER_KEY = "xo-cloud-backup-owner";
+  // 이 기기에서 지운 서버 여행 id — 자동 백업이 다시 가져오지 않는다(서버는 그대로).
+  const CLOUD_SKIP_KEY = "xo-cloud-skip";
+
+  function backupOwnerId() {
+    try { return localStorage.getItem(BACKUP_OWNER_KEY); } catch { return null; }
+  }
+  function backupPaused() {
+    const cloud = globalThis.XO_CLOUD;
+    const s = cloud && cloud.session();
+    const owner = backupOwnerId();
+    return !!(s && s.user_id && owner && owner !== s.user_id);
+  }
+  function skippedCloudIds() {
+    try {
+      const value = JSON.parse(localStorage.getItem(CLOUD_SKIP_KEY));
+      return Array.isArray(value) ? new Set(value) : new Set();
+    } catch { return new Set(); }
+  }
+  function adoptBackupAccount() {
+    const cloud = globalThis.XO_CLOUD;
+    const s = cloud && cloud.session();
+    if (!s || !s.user_id) return;
+    try {
+      localStorage.setItem(BACKUP_OWNER_KEY, s.user_id);
+      localStorage.removeItem(AUTO_BACKUP_KEY); // 오늘 몫을 이 계정으로 다시 돈다
+    } catch {}
+    autoBackup();
+    if (typeof renderManagerSheet === "function") renderManagerSheet();
+  }
+
+  function todayKey() {
+    const d = new Date();
+    return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+  }
+  function backupDoneToday(userId) {
+    try {
+      const v = JSON.parse(localStorage.getItem(AUTO_BACKUP_KEY));
+      return !!v && v.user_id === userId && v.day === todayKey();
+    } catch { return false; }
+  }
+  function markBackupDone(userId) {
+    try { localStorage.setItem(AUTO_BACKUP_KEY, JSON.stringify({ user_id: userId, day: todayKey() })); } catch {}
+  }
+
+  async function autoBackup() {
+    const cloud = globalThis.XO_CLOUD;
+    if (!cloud || backupRunning) return;
+    const s = cloud.session();
+    if (!s || !s.user_id || backupDoneToday(s.user_id)) return;
+    const paused = backupPaused();
+    const owner = backupOwnerId();
+    backupRunning = true;
+    let changed = false;
+    try {
+      // 1) 서버에만 있는 내 여행 가져오기 (참여하기와 같은 함수, 이미 있으면 건너뜀)
+      let serverTrips = [];
+      try { serverTrips = await cloud.listTrips(); } catch { serverTrips = []; }
+      const skipped = skippedCloudIds();
+      for (const row of serverTrips) {
+        if (!row || !row.id) continue;
+        if (skipped.has(row.id)) continue; // 이 기기에서 지운 여행
+        try {
+          let imported = await cloud.importTrip(row.id);
+          // 연결만 남고 이 기기에 여행이 없으면(지웠거나 저장이 날아갔으면) 다시 받는다.
+          if (imported.existing && !state.trips[imported.localId]) {
+            imported = await cloud.importTrip(row.id, true);
+          }
+          if (imported.raw && !state.trips[imported.localId]) {
+            state.trips[imported.localId] = imported.raw;
+            state.items[imported.localId] = imported.items;
+            save(); // 하나 가져올 때마다 저장 — 탭이 닫혀도 남는다
+            changed = true;
+          }
+        } catch {}
+      }
+      // 2) 이 기기 여행 중 서버와 이어지지 않은 것 올리기 (함께 편집 켜기와 같은 함수)
+      // 다른 계정으로 로그인해 멈춘 상태면 올리지 않는다 — 여행이 계정 사이에서 섞이지 않게.
+      if (!paused) {
+        for (const trip of trips()) {
+          if (String(trip.id).startsWith("sample-")) continue; // 예시 여행은 빼고
+          if (cloud.isShared(trip.id) || cloud.isForeign(trip.id)) continue;
+          const items = itemsOf(trip);
+          if (!items.length) continue; // 빈 여행도 뺀다
+          try {
+            await cloud.enable(trip, items, state.trips[trip.id], ticketsOf(trip));
+            changed = true;
+          } catch {}
+        }
+        if (!owner) {
+          try { localStorage.setItem(BACKUP_OWNER_KEY, s.user_id); } catch {}
+        }
+      }
+    } finally {
+      backupRunning = false;
+      markBackupDone(s.user_id); // 실패해도 오늘은 다시 시도하지 않는다
+    }
+    if (changed) {
+      save();
+      if (dialogOpen()) pendingRender = true;
+      else render();
+      refreshAccount();
+    }
+  }
+
+  function backupTimeText(ms) {
+    const d = new Date(ms);
+    const pad = n => (n < 10 ? "0" + n : String(n));
+    return (d.getMonth() + 1) + "/" + d.getDate() + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+  // 여행 관리에 저장 위치·마지막 백업 시각을 보여 준다.
+  function backupLine(trip) {
+    const cloud = globalThis.XO_CLOUD;
+    const s = cloud && cloud.session();
+    if (!s) return `<p class="meta">이 기기에만 저장돼요 · 로그인하면 자동으로 백업해요</p>`;
+    if (backupPaused()) {
+      return `<p class="meta">다른 계정으로 로그인해 자동 백업을 멈췄어요 <button type="button" class="text-button" data-action="cloud-backup-adopt">이 계정으로 백업</button></p>`;
+    }
+    if (trip && cloud.isShared(trip.id)) {
+      const at = cloud.lastBackupAt(trip.id);
+      return at
+        ? `<p class="meta">서버에 백업됨 · ${backupTimeText(at)}</p>`
+        : `<p class="meta">서버에 백업됨</p>`;
+    }
+    return `<p class="meta">이 기기에만 저장돼요 · 곧 자동으로 백업돼요</p>`;
+  }
+
   // ---- 마크업 -------------------------------------------------------------
   // 각 회사 버튼 가이드의 로고 (카카오 말풍선 · 네이버 N · 구글 G).
   const BRAND_LOGOS = {
@@ -141,8 +273,9 @@ globalThis.XO_CLOUD_UI = (() => {
             <button class="button" type="submit" name="mode" value="signin">로그인</button>
             <button class="button" type="submit" name="mode" value="signup">가입하기</button>
           </div>
-          <p class="meta">이메일 확인 없이 가입할 수 있어요. 비밀번호는 6자 이상 입력해 주세요.</p>
-        </form></section>`;
+          <p class="meta">가입하면 바로 로그인돼요(메일 확인을 묻는 경우 메일의 링크를 눌러 주세요). 비밀번호는 6자 이상 입력해 주세요.</p>
+        </form>
+        ${backupLine(null)}</section>`;
     }
     const name = cloud.displayName();
     if (!name) {
@@ -150,7 +283,8 @@ globalThis.XO_CLOUD_UI = (() => {
         <form class="editor" data-form="cloud-name">
           <label>이름<input name="name" maxlength="40" placeholder="일행에게 보일 이름" required></label>
           <button class="button">저장</button>
-        </form></section>`;
+        </form>
+        ${backupLine(trip)}</section>`;
     }
     const joinForm = `<form class="editor" data-form="cloud-join">
       <label>초대 코드<input name="code" maxlength="120" placeholder="예: abc23456 또는 링크" value="${escape(pendingJoinCode)}"></label>
@@ -159,12 +293,14 @@ globalThis.XO_CLOUD_UI = (() => {
     if (!trip || !cloud.isShared(trip.id)) {
       return `<section class="manage-block">${heading}
         <p class="meta">${escape(name)}님으로 로그인했어요 <button type="button" class="text-button" data-action="cloud-signout">로그아웃</button></p>
+        ${backupLine(trip)}
         ${trip ? `<div class="manage-actions"><button type="button" class="button" data-action="cloud-enable">함께 편집 켜기</button></div>` : ""}
         ${joinForm}</section>`;
     }
     setTimeout(() => loadCloudMembers(trip), 0);
     return `<section class="manage-block">
       ${pendingJoinCode ? joinForm : ""}
+      ${backupLine(trip)}
       <p class="meta">마지막 반영 · ${syncAgoText()}</p>
       <div class="cloud-members" data-cloud-members>불러오는 중…</div>
       <div class="manage-actions">
@@ -257,14 +393,18 @@ globalThis.XO_CLOUD_UI = (() => {
     if (done) {
       cloudStopped = false;
       alert404Shown = false;
+      refreshAccount(); // 로그인하자마자 상단 이름이 바뀌게
       if (dialogOpen() || pendingJoinCode) showPeople();
+      autoBackup();
     }
   }
 
   // 같은 브라우저의 auth.html 창이 세션을 저장한 경우(storage 이벤트) 화면을 다시 그린다.
   function refreshCloudSection() {
     const cloud = globalThis.XO_CLOUD;
-    if (!cloud || !dialogOpen() || !cloud.session()) return;
+    if (!cloud || !cloud.session()) return;
+    autoBackup(); // 다른 창에서 막 로그인했다
+    if (!dialogOpen()) return;
     const sheet = $("#sheet");
     const body = sheet && sheet.open ? $("#sheet-body") : $("#dialog-body");
     if (body && body.querySelector("[data-form='cloud-login'], [data-form='cloud-name']")) {
@@ -274,6 +414,13 @@ globalThis.XO_CLOUD_UI = (() => {
 
   async function cloudEnable(trip) {
     const cloud = globalThis.XO_CLOUD;
+    if (!trip) return;
+    // 자동 백업으로 이미 서버와 이어져 있으면 다시 켜지 않고 초대 코드 만들기로 간다.
+    if (cloud.isShared(trip.id)) {
+      showPeople();
+      cloudInvite(trip);
+      return;
+    }
     try {
       await cloud.enable(trip, itemsOf(trip), state.trips[trip.id], ticketsOf(trip));
       cloudStopped = false;
@@ -373,11 +520,20 @@ globalThis.XO_CLOUD_UI = (() => {
       const mode = submitter && submitter.name === "mode" ? submitter.value : (v.get("mode") || "signin");
       const cloud = globalThis.XO_CLOUD;
       try {
-        if (mode === "signup") await cloud.signUp(email, password);
-        else await cloud.signIn(email, password);
+        if (mode === "signup") {
+          const result = await cloud.signUp(email, password);
+          // 가입 확인 메일을 기다리는 중이면 아직 로그인된 상태가 아니다.
+          if (!result) {
+            window.alert("가입 확인 메일을 보냈어요. 메일의 링크를 눌러 주세요.");
+            return;
+          }
+        } else {
+          await cloud.signIn(email, password);
+        }
         cloudStopped = false;
         closeDialog();
         showPeople();
+        autoBackup();
       } catch (error) {
         window.alert(error.message || "로그인하지 못했어요.");
       }
@@ -436,6 +592,7 @@ globalThis.XO_CLOUD_UI = (() => {
       case "cloud-signout": cloudSignOut(); break;
       case "cloud-enable": cloudEnable(trip); break;
       case "cloud-sync": cloudSyncNow(trip); break;
+      case "cloud-backup-adopt": adoptBackupAccount(); break;
       case "cloud-invite": cloudInvite(trip); break;
       case "cloud-delete": cloudDelete(trip); break;
       case "cloud-leave": cloudLeave(trip); break;
@@ -458,9 +615,10 @@ globalThis.XO_CLOUD_UI = (() => {
     if (document.visibilityState === "visible") {
       pollSocialHandoff();
       syncActive();
+      autoBackup(); // 앱을 다시 열었을 때도 하루 한 번 백업
     }
   }
-  function onFocus() { pollSocialHandoff(); }
+  function onFocus() { pollSocialHandoff(); autoBackup(); }
   function onStorage(event) {
     if (event.key === "xo-trip-cloud-session") refreshCloudSection();
   }
@@ -474,6 +632,7 @@ globalThis.XO_CLOUD_UI = (() => {
   async function boot() {
     const cloud = globalThis.XO_CLOUD;
     if (cloud && cloud.ready) { try { await cloud.ready; } catch {} }
+    refreshAccount(); // 가입 확인 메일로 돌아온 로그인을 바로 반영
     const params = new URLSearchParams(location.search);
     const code = params.get("join");
     if (code) {
@@ -484,6 +643,7 @@ globalThis.XO_CLOUD_UI = (() => {
     }
     syncActive();
     pollSocialHandoff();
+    autoBackup();
     if (pendingJoinCode) showPeople();
     else maybeShowWelcome();
   }

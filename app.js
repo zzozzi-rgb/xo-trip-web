@@ -31,104 +31,8 @@ const TYPE_LABEL = { flight: "항공", booking: "예약", internet: "인터넷",
 
 // ---- AI (data/TripPrompt.kt · data/AiTarget.kt · data/TripExchange.kt) ----
 
-const AI_PROMPT_TEXT = [
-  "너는 여행 일정 편집자다. 내가 여행지와 날짜(그리고 원하는 것)를 말하면, 아래 형식의 JSON 하나만 출력한다.",
-  "",
-  "[출력 규칙]",
-  "1. JSON만 출력한다. 설명·인사·코드펜스(```) 금지. 첫 글자는 {, 마지막 글자는 }.",
-  "2. 모든 items 에 address(현지어 정식 주소)와 lat·lon(소수 6자리 위도·경도)을 넣는다. 이동(MOVE)은 도착지 기준. 확인되지 않은 주소·좌표는 지어내지 말고 비워 두고, 그 일정의 status 를 \"확인 필요\", statusTone 을 \"alert\" 로 둔다.",
-  "3. 시각은 24시간 HH:mm. 하루 안에서 앞 일정의 시작 + 소요 + 이동으로 자연스럽게 이어지게 하고, 예약·입장처럼 시각이 정해진 일정만 isFixedTime 을 true 로 둔다.",
-  "4. 이동은 별도 일정(cat \"MOVE\")으로 넣지 말고, 다음 일정의 route 에 \"🚶 도보 약 12분\" / \"🚃 전철 약 15분\" 처럼 적는다(이모지는 🚶🚃🚌🚕 중).",
-  "5. 일본어권이면 실제 상호와 주소를 쓰고, showCards 에 그 장소에서 쓸 일본어 문장(원문 japanese, 한국어 발음 reading, 뜻 korean)을 2~5개 넣는다. 일본어권이 아니면 showCards 는 빈 배열로 두고 languageCode 만 정확히 적는다(앱이 '현지어 번역'으로 연결한다).",
-  "6. items 는 하루 8~14개, 너무 촘촘하지 않게. 식사·카페·이동 시간을 현실적으로.",
-  "7. 결과는 XO Trip 앱에 그대로 붙여넣을 수 있어야 한다. trip id 는 영문 소문자·숫자·하이픈.",
-  "8. 통화·시간대·언어를 반드시 채운다: currency 는 ISO 4217 세 글자(JPY·EUR·THB…), currencySymbol 은 그 기호(¥·€·฿…), currencyUnit 은 한국어 단위(엔·유로·바트…), timezone 은 IANA 이름(Asia/Tokyo·Europe/Paris…), languageCode 는 ISO 639-1 두 글자(ja·fr·th…).",
-  "   cost·krwPerUnit 은 현지 통화 기준으로 적는다(예: 파리 1박 180 → 180 EUR).",
-  "9. 지어내지 않는다: 실제로 있는 장소만 넣는다. 검색할 수 있으면 상호·지점·주소·좌표·영업시간·휴무일·가격을 검색으로 확인하고, 확인한 것만 쓴다. 체인점은 지점까지 확인된 경우에만 지점명을 쓴다. 영업시간·가격·좌표를 추측으로 채우지 않는다. 확인 못 한 일정은 status \"확인 필요\", statusTone \"alert\" 로 두고 memo 맨 앞에 무엇을 확인 못 했는지 적는다.",
-  "",
-  "[JSON 형식]",
-  "{",
-  "  \"schemaVersion\": 1,",
-  "  \"id\": \"trip-도시-연도-월 (예: paris-2027-04)\",",
-  "  \"title\": \"여행 제목 (예: 파리 4월)\",",
-  "  \"place\": \"도시, 나라\",",
-  "  \"dateRange\": \"2027.04.03 – 04.07\",",
-  "  \"startDate\": \"2027-04-03\",",
-  "  \"endDate\": \"2027-04-07\",",
-  "  \"stay\": \"숙소 이름과 동네\",",
-  "  \"currency\": \"EUR\",",
-  "  \"currencySymbol\": \"€\",",
-  "  \"currencyUnit\": \"유로\",",
-  "  \"krwPerUnit\": 1480,",
-  "  \"timezone\": \"Europe/Paris\",",
-  "  \"languageCode\": \"fr\",",
-  "  \"categories\": [",
-  "    {\"key\": \"MEAL\", \"label\": \"식사\", \"glyph\": \"🍽\"},",
-  "    {\"key\": \"CAFE\", \"label\": \"카페\", \"glyph\": \"☕\"},",
-  "    {\"key\": \"ARCH\", \"label\": \"건축\", \"glyph\": \"🏛\"},",
-  "    {\"key\": \"SHOP\", \"label\": \"쇼핑\", \"glyph\": \"🛍\"},",
-  "    {\"key\": \"WALK\", \"label\": \"산책\", \"glyph\": \"🚶\"},",
-  "    {\"key\": \"MOVE\", \"label\": \"이동\", \"glyph\": \"🚇\"},",
-  "    {\"key\": \"ETC\", \"label\": \"기타\", \"glyph\": \"·\"}",
-  "  ],",
-  "  \"days\": [",
-  "    {\"index\": 1, \"date\": \"2027-04-03\", \"weekday\": \"토\", \"headline\": \"그날의 한 줄 제목\", \"summary\": \"두 문장 요약\"}",
-  "  ],",
-  "  \"items\": [",
-  "    {",
-  "      \"id\": \"d1-01\",",
-  "      \"day\": 1,",
-  "      \"time\": \"09:30\",",
-  "      \"cat\": \"ARCH\",",
-  "      \"title\": \"장소 이름 — 무엇을 보는지 한 줄\",",
-  "      \"route\": \"🚶 숙소에서 도보 약 12분\",",
-  "      \"cost\": 12000,",
-  "      \"status\": \"\",",
-  "      \"statusTone\": \"none\",",
-  "      \"memo\": \"운영시간·예약·현금 여부 등 실제로 필요한 것만\",",
-  "      \"mapQuery\": \"장소 이름과 주소 (지도 검색용)\",",
-  "      \"address\": \"현지어 정식 주소 (예: 5 Avenue Anatole France, 75007 Paris)\",",
-  "      \"durationMinutes\": 60,",
-  "      \"isFixedTime\": false,",
-  "      \"lat\": 48.858370,",
-  "      \"lon\": 2.294481",
-  "    }",
-  "  ],",
-  "  \"spots\": [",
-  "    {",
-  "      \"name\": \"장소 이름\",",
-  "      \"cat\": \"ARCH\",",
-  "      \"day\": 1,",
-  "      \"whenText\": \"4/3 09:30\",",
-  "      \"place\": \"주소\",",
-  "      \"route\": \"가는 법 한 줄\",",
-  "      \"cost\": 12000,",
-  "      \"memo\": \"메모\",",
-  "      \"lat\": 48.858370,",
-  "      \"lon\": 2.294481",
-  "    }",
-  "  ],",
-  "  \"tickets\": [",
-  "    {\"id\": \"t1\", \"type\": \"flight\", \"title\": \"항공권\", \"subtitle\": \"KE901 인천→파리\", \"code\": \"예약번호\", \"note\": \"\", \"url\": \"\", \"phone\": \"\"}",
-  "  ],",
-  "  \"wishlist\": [",
-  "    {\"id\": \"w1\", \"name\": \"사고 싶은 것\", \"yen\": 45000, \"shop\": \"가게 이름\", \"purchased\": false, \"paidYen\": 0}",
-  "  ],",
-  "  \"showCards\": [",
-  "    {\"title\": \"카페에서\", \"japanese\": \"これをお願いします\", \"korean\": \"이것 주세요\", \"reading\": \"고레오 오네가이시마스\"}",
-  "  ],",
-  "  \"checklist\": [{\"key\": \"c1\", \"text\": \"여권 유효기간 확인\", \"due\": \"출발 1개월 전\"}],",
-  "  \"costs\": [{\"label\": \"항공\", \"amount\": 850000, \"unit\": \"원\", \"note\": \"왕복\"}],",
-  "  \"emergency\": [{\"label\": \"주한 대사관\", \"number\": \"+33-1-0000-0000\", \"note\": \"\"}]",
-  "}",
-  "",
-  "[내 요청]",
-  "여행지: (여기에 입력)",
-  "날짜: (여기에 입력)",
-  "하고 싶은 것: (예: 건축 답사 위주, 카페 투어, 쇼핑 적게)",
-  "",
-  "위 규칙대로 JSON만 출력해 줘.",
-].join("\n");
+// 지시문 원본 하나 — web/dist/shared/ai-rules.js (앱 AiRules.kt 도 여기서 만든다).
+const AI_PROMPT_TEXT = globalThis.XO_AI_RULES.tripPrompt;
 
 // 보내기 전에 보여 줄 한 줄 — 앱이 없거나 로그인이 안 됐을 때 무엇이 보이는지.
 function aiLoginHint(key) {
@@ -429,9 +333,9 @@ function langMap(code) {
     default: return code;
   }
 }
-// toast
+// toast — action({ label, onClick, ms }) 을 주면 토스트 안에 버튼이 하나 생긴다(되돌리기 등).
 let toastTimer = null;
-function toast(message) {
+function toast(message, action) {
   let el = $("#toast");
   if (!el) {
     el = document.createElement("div");
@@ -440,10 +344,29 @@ function toast(message) {
     el.setAttribute("role", "status");
     document.body.appendChild(el);
   }
-  el.textContent = message;
+  el.textContent = "";
+  const text = document.createElement("span");
+  text.textContent = message;
+  el.appendChild(text);
+  const usable = action && action.label && typeof action.onClick === "function";
+  let ms = 2200;
+  if (usable) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "toast-action";
+    btn.textContent = action.label;
+    btn.addEventListener("click", () => {
+      clearTimeout(toastTimer);
+      el.classList.remove("show");
+      action.onClick();
+    });
+    el.appendChild(btn);
+    ms = Number(action.ms) > 0 ? Number(action.ms) : 8000;
+  }
+  el.classList.toggle("has-action", !!usable);
   el.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+  toastTimer = setTimeout(() => el.classList.remove("show"), ms);
 }
 
 // clipboard (synchronous, gesture-friendly)
@@ -535,7 +458,7 @@ function render() {
   if (!trip && name !== "explore") {
     name = "explore";
     if (location.hash && location.hash !== "#explore") {
-      toast("먼저 여행을 만들어 주세요. AI에게 맡기기나 직접 만들기로 시작할 수 있어요.");
+      toast("먼저 여행을 만들어 주세요. AI로 여행 만들기나 직접 만들기로 시작할 수 있어요.");
       history.replaceState(null, "", "#explore");
     }
   }
@@ -548,7 +471,13 @@ function render() {
   if (name === "explore") html = explorePage(trip);
   else if (name === "schedule") html = schedulePage(trip);
   else if (name === "shopping") html = shoppingPage(trip);
-  else html = passesPage(trip);
+  else {
+    html = passesPage(trip);
+    // 패스 탭이 비었을 때 한 줄 안내 — 무엇을 모으는 곳인지 알려 준다.
+    if (passSection === "pass" && !ticketsOf(trip).length && !arr(trip.reservations).length) {
+      html = `<p class="pass-empty-hint">항공권·예약 확인서를 여기 모아 두세요 <button type="button" class="text-button" data-action="ticket-new">추가</button></p>${html}`;
+    }
+  }
   $("#content").innerHTML = html;
 }
 
@@ -578,7 +507,7 @@ function helpSearchText(t) {
 function helpTopicsHtml(topics) {
   const words = helpQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const list = words.length ? topics.filter(t => words.every(w => helpSearchText(t).includes(w))) : topics;
-  if (!list.length) return `<p class="empty">검색 결과가 없습니다.</p>`;
+  if (!list.length) return `<p class="empty">검색 결과가 없어요.</p>`;
   return list.map(t => `<details class="fold"><summary><span><strong>${escape(t.title)}</strong><small class="meta">${escape(t.short)}</small></span><span class="fold-sign" aria-hidden="true"></span></summary>
     <div class="fold-body"><ol class="steps">${t.steps.map(s => `<li>${bold(s)}</li>`).join("")}</ol>
     ${(t.notes || []).map(n => `<p class="note"><b>${escape(n.label)}</b> ${bold(n.text)}</p>`).join("")}</div></details>`).join("");
@@ -685,12 +614,12 @@ function openNewTrip() {
 function openManage(startWithAi = false) {
   if (!activeTrip()) {
     showDialog("여행 관리", `
-      <p class="meta">아직 열린 여행이 없습니다.</p>
+      <p class="meta">아직 열린 여행이 없어요.</p>
       ${globalThis.XO_CLOUD_UI?.sectionHtml(null) || ""}
       <div class="manage-actions">
-        <button type="button" class="button" data-action="new-trip-ai">AI로 여행 만들기 · 수정</button>
+        <button type="button" class="button" data-action="new-trip-ai">AI로 여행 만들기</button>
         <label class="button button--outline file-button">받은 일정 열기<input type="file" accept=".json,application/json" data-import hidden></label>
-        <button type="button" class="button button--outline" data-action="ai-apply-clipboard">AI가 만든 일정 붙여넣기</button>
+        <button type="button" class="button button--outline" data-action="ai-apply-clipboard">AI 답 붙여넣기</button>
         <button type="button" class="button button--outline" data-action="new-trip">새 여행 만들기(직접 입력)</button>
       </div>`);
     return;
@@ -714,13 +643,13 @@ function renderManagerSheet() {
       <p class="sheet-sub">${escape([trip.title, "일정 " + itemsOf(trip).length + "건", tripPartyLine(trip)].filter(Boolean).join("  ·  "))}</p>
     </div>
     ${sectionHeader("내 여행", list.length + "개", 16)}
-    ${list.map(t => managerTripRow(t, t.id === trip.id, list.length > 1)).join("")}
+    ${list.map(t => managerTripRow(t, t.id === trip.id, list.length > 1 || isSampleTrip(t))).join("")}
     <div class="sheet-row-action">
       <label class="small-action file-button">받은 일정 열기<input type="file" accept=".json,application/json" data-import hidden></label>
       <button type="button" class="small-action" data-action="new-trip">+ 새 여행</button>
     </div>
     ${sectionHeader("여행 도구", "", 16)}
-    ${managerEntry("auto_awesome", "AI로 여행 만들기 · 수정", "ai", () => aiPanelHtml(trip))}
+    ${managerEntry("auto_awesome", "AI에게 요청", "ai", () => aiPanelHtml(trip))}
     ${hairline()}
     ${managerEntry("group", "일행", "people", () => peoplePanelHtml(trip))}
     ${hairline()}
@@ -733,6 +662,7 @@ function managerTripRow(trip, current, canDelete) {
     <button type="button" class="trip-row-main" data-action="pick-trip" data-id="${escape(trip.id)}">
       <span class="trip-avatar">${escape(tripInitial(trip))}</span>
       <span class="trip-meta"><strong>${escape(trip.title)}</strong><small>${escape(tripMeta(trip))}</small></span>
+      ${isSampleTrip(trip) ? `<span class="pill sample">예시</span>` : ""}
       ${current ? `<span class="pill positive">보는 중</span>` : ""}
     </button>
     ${canDelete
@@ -757,15 +687,15 @@ function aiPanelHtml(trip) {
   const target = currentAiTarget();
   const undo = undoAvailable();
   return `<div class="manager-panel">
-    <div class="step-heading"><span class="step-num">1</span><span class="step-title">AI에게 보내기</span></div>
+    <div class="step-heading"><span class="step-num">1</span><span class="step-title">AI에게 요청</span></div>
     <div class="filter-strip">${AI_TARGETS.map(t => `
       <button type="button" class="filter-pill ${t.key === target.key ? "on" : ""}" data-action="ai-target" data-key="${t.key}" aria-pressed="${t.key === target.key}">${escape(t.label)}</button>`).join("")}</div>
     <p class="meta ai-login-hint">${escape(aiLoginHint(target.key))}</p>
-    <button type="button" class="button--primary manager-btn" data-action="new-trip-ai">새 여행</button>
-    <button type="button" class="button--outline manager-btn" data-action="ai-send-current">현재 일정 수정 보내기</button>
-    <p class="meta">지금 일정 ${itemsOf(trip).length}건을 복사해 위에서 고른 AI를 엽니다. 붙여넣고 "둘째 날 오후를 쇼핑으로 바꿔 줘"처럼 고칠 점을 말하세요. AI가 고친 일정을 복사해 아래 ‘AI가 만든 일정 붙여넣기’를 누르면 이 여행 일정이 바뀝니다. 마음에 안 들면 ‘방금 수정 되돌리기’로 돌아갑니다.</p>
+    <button type="button" class="button--primary manager-btn" data-action="new-trip-ai">AI로 여행 만들기</button>
+    <button type="button" class="button--outline manager-btn" data-action="ai-send-current">현재 일정으로 AI에게 요청</button>
+    <p class="meta">지금 일정 ${itemsOf(trip).length}건을 복사해 위에서 고른 AI를 열어요. 붙여넣고 "둘째 날 오후를 쇼핑으로 바꿔 줘"처럼 고칠 점을 말하세요. AI가 고친 일정을 복사해 아래 ‘AI 답 붙여넣기’를 누르면 이 여행 일정이 바뀌어요. 마음에 안 들면 ‘방금 수정 되돌리기’로 돌아가요.</p>
     <div class="hairline panel-hairline"></div>
-    <button type="button" class="button--primary manager-btn" data-action="ai-apply-clipboard">AI가 만든 일정 붙여넣기</button>
+    <button type="button" class="button--primary manager-btn" data-action="ai-apply-clipboard">AI 답 붙여넣기</button>
     ${undo ? `<button type="button" class="undo-button" data-action="ai-undo">방금 수정 되돌리기</button>` : ""}
   </div>`;
 }
@@ -775,7 +705,7 @@ function settingsPanelHtml(trip) {
   return `<div class="manager-panel">
     <div class="step-heading"><span class="step-title">웹 링크로 공유</span></div>
     <button type="button" class="button--primary manager-btn" data-action="web-link">웹 링크 공유</button>
-    <p class="meta">받는 사람이 앱 없이 브라우저에서 열 수 있는 링크입니다.</p>
+    <p class="meta">받는 사람이 앱 없이 브라우저에서 열 수 있는 링크예요.</p>
     <div class="hairline panel-hairline"></div>
     <div class="step-heading"><span class="step-title">백업</span></div>
     <button type="button" class="button--outline manager-btn" data-action="backup-save">백업 파일로 저장</button>
@@ -952,7 +882,7 @@ function importTripObject(rawObj) {
 
 function openImportChoice(rawObj, trip) {
   pendingImportRaw = rawObj;
-  showDialog("같은 여행이 이미 있습니다", `
+  showDialog("같은 여행이 이미 있어요", `
     <p class="dialog-trip-title">${escape(trip.title)}</p>
     <p class="meta">${escape([trip.place, trip.dateRange, "일정 " + trip.items.length + "건"].filter(Boolean).join(" · "))}</p>
     <p class="meta">이 기기에 같은 여행 ID(${escape(trip.id)})가 있어요. 덮어쓰면 수정한 일정과 순서가 사라져요. 새 여행으로 추가하면 두 여행을 모두 볼 수 있어요.</p>
@@ -1034,9 +964,11 @@ function removeTripLocalData(id) {
 function deleteTrip(id) {
   const trip = trips().find(t => t.id === id);
   if (!trip) return;
+  const linkedCloudId = globalThis.XO_CLOUD ? globalThis.XO_CLOUD.cloudIdOf(id) : null;
   showDialog("여행을 지울까요?", `
     <p class="dialog-trip-title">${escape(trip.title)}</p>
-    <p class="meta">저장된 일정 편집·체크가 함께 사라집니다. 되돌릴 수 없습니다. 백업 파일이 있으면 나중에 다시 불러올 수 있습니다.</p>
+    <p class="meta">저장된 일정 편집·체크가 함께 사라져요. 되돌릴 수 없어요. 백업 파일이 있으면 나중에 다시 불러올 수 있어요.</p>
+    ${linkedCloudId ? '<p class="meta">서버 백업은 남아 있어요(다른 기기에서는 보일 수 있어요).</p>' : ""}
     <div class="manage-actions">
       <button type="button" class="text-button danger" data-action="delete-trip-confirm" data-id="${escape(id)}">지우기</button>
       <button type="button" class="text-button" data-action="dialog-close">취소</button>
@@ -1045,11 +977,21 @@ function deleteTrip(id) {
 function deleteTripConfirmed(id) {
   const trip = trips().find(t => t.id === id);
   if (!trip) return;
+  // 연결을 지우기 전에 서버 id 를 기억 — 자동 백업이 이 여행을 다시 가져오지 않게 한다(서버는 그대로).
+  const linkedCloudId = globalThis.XO_CLOUD ? globalThis.XO_CLOUD.cloudIdOf(id) : null;
   deletedTripIds.add(id);
   delete state.trips[id];
   ["items", "tickets", "done", "checklist", "wishlist", "shopSeen", "duty"].forEach(key => delete state[key][id]);
   if (state.activeTripId === id) state.activeTripId = trips()[0]?.id || null;
   removeTripLocalData(id);
+  if (linkedCloudId) {
+    try {
+      const saved = JSON.parse(localStorage.getItem("xo-cloud-skip"));
+      const skip = Array.isArray(saved) ? saved : [];
+      if (!skip.includes(linkedCloudId)) skip.push(linkedCloudId);
+      localStorage.setItem("xo-cloud-skip", JSON.stringify(skip));
+    } catch {}
+  }
   save();
   closeDialog();
   render();
@@ -1171,25 +1113,25 @@ async function supabaseCall(path, method, body, extraHeaders = {}) {
   return { code: res.status, body: await res.text() };
 }
 async function uploadShared(title, payload) {
-  let lastError = "서버가 응답하지 않습니다";
+  let lastError = "서버가 응답하지 않아요";
   for (let attempt = 0; attempt < 3; attempt++) {
     const id = newShareId();
     const res = await supabaseCall("shared_trips", "POST", { id, title: String(title || "").slice(0, 120), payload }, { Prefer: "return=minimal" });
     if (res.code >= 200 && res.code < 300) return { id, url: SHARE_BASE + "?id=" + id };
-    if (res.code === 409) { lastError = "링크 번호가 겹쳤습니다"; continue; }
-    throw new Error("서버가 거절했습니다 (" + res.code + ")");
+    if (res.code === 409) { lastError = "링크 번호가 겹쳤어요"; continue; }
+    throw new Error("서버가 거절했어요 (" + res.code + ")");
   }
   throw new Error(lastError);
 }
 async function fetchSharedPayload(shareId) {
   const res = await supabaseCall("shared_trips?id=eq." + encodeURIComponent(shareId) + "&select=payload&limit=1", "GET", null);
-  if (res.code < 200 || res.code >= 300) throw new Error("공유 여행을 찾지 못했습니다 (" + res.code + ")");
+  if (res.code < 200 || res.code >= 300) throw new Error("공유 여행을 찾지 못했어요 (" + res.code + ")");
   let arr;
-  try { arr = JSON.parse(res.body); } catch { throw new Error("공유 여행을 읽지 못했습니다"); }
+  try { arr = JSON.parse(res.body); } catch { throw new Error("공유 여행을 읽지 못했어요"); }
   const row = Array.isArray(arr) ? arr[0] : null;
-  if (!row) throw new Error("공유 여행이 없습니다");
+  if (!row) throw new Error("공유 여행이 없어요");
   const payload = row.payload;
-  if (payload == null) throw new Error("공유 여행이 비어 있습니다");
+  if (payload == null) throw new Error("공유 여행이 비어 있어요");
   return typeof payload === "string" ? JSON.parse(payload) : payload;
 }
 async function fetchReactions(shareId) {
@@ -1202,7 +1144,7 @@ async function fetchReactions(shareId) {
 }
 function parseReactions(body) {
   let array;
-  try { array = JSON.parse(body); } catch { throw new Error("반응을 읽지 못했습니다"); }
+  try { array = JSON.parse(body); } catch { throw new Error("반응을 읽지 못했어요"); }
   if (!Array.isArray(array)) array = [];
   const latest = new Map();
   array.forEach(row => {
@@ -1470,7 +1412,7 @@ function parseBackup(raw) {
   const tripObj = root.trip || {};
   const schedule = root.schedule || {};
   const itemsRaw = Array.isArray(schedule.items) ? schedule.items : root.items;
-  if (!Array.isArray(itemsRaw) || !itemsRaw.length) throw new Error("백업에 일정이 없습니다.");
+  if (!Array.isArray(itemsRaw) || !itemsRaw.length) throw new Error("백업에 일정이 없어요.");
   const shopping = root.shopping || {};
   const rateObj = root.rate || {};
   const rate = (typeof rateObj.krwPerUnit === "number" && rateObj.krwPerUnit > 0) ? rateObj.krwPerUnit : null;
@@ -1526,7 +1468,7 @@ function confirmRestoreBackup(parsed) {
     <p class="dialog-trip-title">${escape(parsed.tripTitle || "XO Trip 백업")}</p>
     <p class="meta">${escape(backupSummary(parsed))}</p>
     ${parsed.exportedAt ? `<p class="meta">${escape(parsed.exportedAt.replace("T", " ").slice(0, 16))} 저장</p>` : ""}
-    ${other ? `<p class="meta" style="color:var(--error)">다른 여행의 백업입니다. 지금 열린 '${escape(trip.title)}'에 덮어씁니다.</p>` : ""}
+    ${other ? `<p class="meta" style="color:var(--error)">다른 여행의 백업이에요. 지금 열린 '${escape(trip.title)}'에 덮어써요.</p>` : ""}
     <p class="meta">이 여행의 일정, 티켓·예약, 살 것, 지출 내역, 환율, 체크 상태가 모두 바뀌어요. 복원한 뒤에는 되돌릴 수 없어요.</p>
     <div class="manage-actions">
       <button type="button" class="button--primary" data-action="backup-restore-confirm">복원</button>
@@ -1567,7 +1509,7 @@ function offerIncomingTrip(obj) {
   showDialog("이 여행 추가", `
     <p class="dialog-trip-title">${escape(trip.title)}</p>
     <p class="meta">${escape([trip.place, trip.dateRange, "일정 " + trip.items.length + "건"].filter(Boolean).join(" · "))}</p>
-    <p class="meta">이 여행을 이 기기의 새 여행으로 추가합니다.</p>
+    <p class="meta">이 여행을 이 기기의 새 여행으로 추가해요.</p>
     <div class="manage-actions">
       <button type="button" class="button--primary" data-action="import-addnew">이 여행 추가</button>
       <button type="button" class="text-button" data-action="dialog-close">취소</button>
@@ -1660,7 +1602,7 @@ function applyAiEdit(data, trip) {
   saveUndo(current, snapshot);
   render();
   renderManagerSheet();
-  toast(`일정 ${trip.items.length}건으로 바꿨어요. 바로 아래에서 되돌릴 수 있어요.`);
+  toast(`${trip.items.length}곳을 바꿨어요`, { label: "되돌리기", onClick: restoreUndo, ms: 8000 });
   return true;
 }
 
@@ -1853,6 +1795,7 @@ document.addEventListener("click", async event => {
     case "help": openHelp(); break;
     case "manage": openManage(); break;
     case "new-trip-ai": aiWizard.open(); break;
+    case "sample-trip": openSampleTrip(); break;
     case "received-trip": aiWizard.received(); break;
     case "sheet-close": closeSheet(); break;
     case "dialog-close": closeDialog(); break;

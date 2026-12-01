@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ai-patch 테스트</title>
+<style>
+  body { margin: 24px; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.5; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.sum { color: #555; margin: 0 0 16px; }
+  ol { padding-left: 24px; }
+  li { margin: 6px 0; }
+  .pass { color: #1a7f37; }
+  .fail { color: #b42318; font-weight: 600; }
+  .notes { color: #666; font-size: 13px; margin-left: 8px; }
+</style>
+</head>
+<body>
+<h1>ai-patch 테스트</h1>
+<p class="sum" id="sum">실행 중…</p>
+<ol id="list"></ol>
+<script src="shared/ai-rules.js"></script>
+<script src="geo.js"></script>
+<script src="ai-check.js"></script>
+<script src="ai-patch.js"></script>
+<script src="ai-wizard.js"></script>
+<script src="shared/test-cases.js"></script>
+<script>
+"use strict";
+
+const { prompt, isPatch, apply } = globalThis.XO_AI_PATCH;
+
+// ---- 테스트용 기본 자료 ---------------------------------------------------
+const trip = {
+  place: "도쿄",
+  startDate: "2026-12-08",
+  endDate: "2026-12-10",
+  currencyUnit: "엔",
+  days: [
+    { index: 1, date: "2026-12-08", weekday: "화" },
+    { index: 2, date: "2026-12-09", weekday: "수" },
+    { index: 3, date: "2026-12-10", weekday: "목" },
+  ],
+  categories: [
+    { key: "MEAL", label: "식사" },
+    { key: "SHOP", label: "쇼핑" },
+    { key: "ETC", label: "기타" },
+  ],
+};
+const items = [
+  { id: "a", day: 1, time: "09:00", cat: "MEAL", title: "아침", memo: "", statusTone: "none" },
+  { id: "b", day: 1, time: "14:00", cat: "SHOP", title: "쇼핑" },
+  { id: "c", day: 2, time: "10:00", cat: "MEAL", title: "점심" },
+];
+const wishes = [
+  { id: "w1", name: "과자", shop: "편의점", nameLocal: "", note: "" },
+  { id: "w2", name: "약", shop: "", nameLocal: "", note: "" },
+];
+// 검사(거리) 기준점용 — 도쿄 1일차 좌표 3곳.
+const tokyoItems = [
+  { id: "t1", day: 1, time: "09:00", cat: "MEAL", title: "도쿄역", address: "東京都千代田区", lat: 35.6812, lon: 139.7671 },
+  { id: "t2", day: 1, time: "12:00", cat: "MEAL", title: "신주쿠", address: "東京都新宿区", lat: 35.6895, lon: 139.6917 },
+  { id: "t3", day: 1, time: "15:00", cat: "MEAL", title: "도쿄 타워", address: "東京都港区", lat: 35.6586, lon: 139.7454 },
+];
+
+// 도쿄·교토 도시별 3곳씩 — 일차가 달라도 먼 곳으로 오탐하지 않아야 한다.
+const cityItems = [
+  { id: "k1", day: 1, cat: "ETC", title: "도쿄1", address: "東京都千代田区", lat: 35.6812, lon: 139.7671 },
+  { id: "k2", day: 1, cat: "ETC", title: "도쿄2", address: "東京都新宿区", lat: 35.6895, lon: 139.6917 },
+  { id: "k3", day: 1, cat: "ETC", title: "도쿄3", address: "東京都港区", lat: 35.6586, lon: 139.7454 },
+  { id: "k4", day: 2, cat: "ETC", title: "도쿄4", address: "東京都台東区", lat: 35.7101, lon: 139.8107 },
+  { id: "k5", day: 2, cat: "ETC", title: "도쿄5", address: "東京都墨田区", lat: 35.7148, lon: 139.7967 },
+  { id: "k6", day: 2, cat: "ETC", title: "도쿄6", address: "東京都文京区", lat: 35.6717, lon: 139.7650 },
+  { id: "k7", day: 3, cat: "ETC", title: "교토1", address: "京都府京都市", lat: 35.0116, lon: 135.7681 },
+  { id: "k8", day: 3, cat: "ETC", title: "교토2", address: "京都府京都市", lat: 34.9858, lon: 135.7588 },
+  { id: "k9", day: 3, cat: "ETC", title: "교토3", address: "京都府京都市", lat: 35.0037, lon: 135.7786 },
+];
+
+const json = value => JSON.stringify(value);
+const patch = obj => json(obj);
+
+// ---- 결과 모으기 ----------------------------------------------------------
+const results = [];
+
+function check(name, fn) {
+  const notes = [];
+  const assert = (condition, message) => {
+    console.assert(condition, name + " — " + message);
+    if (!condition) notes.push(message);
+  };
+  try {
+    fn(assert);
+  } catch (error) {
+    notes.push("오류: " + error.message);
+    console.assert(false, name + " — " + error.message);
+  }
+  results.push({ name, ok: notes.length === 0, notes });
+}
+
+// 1. update 는 바뀐 필드만 · 같은 값은 변경 없음
+check("1. update 는 바뀐 필드만 · 같은 값은 변경 없음", assert => {
+  const result = apply(patch({
+    xo: "patch/1",
+    summary: "메모를 바꿨어요",
+    update: [{ id: "a", title: "아침", memo: "새 메모" }],
+  }), trip, items, wishes, 1000);
+  assert(result && result.changes.length === 1, "변경 1건");
+  const fields = result.changes[0].fields;
+  assert(fields.length === 1 && fields[0].name === "memo", "memo 한 필드만");
+  assert(fields[0].label === "메모", "라벨은 메모");
+  assert(fields[0].before === "" && fields[0].after === "새 메모", "전 → 후");
+  assert(result.items.find(i => i.id === "a").memo === "새 메모", "memo 반영");
+  assert(items[0].memo === "", "원본 배열은 그대로");
+
+  const noop = apply(patch({
+    xo: "patch/1",
+    update: [{ id: "a", title: "아침", cost: null, statusTone: "none" }],
+  }), trip, items, wishes, 1000);
+  assert(noop && noop.changes.length === 0, "같은 값(기본값 포함)은 변경 없음");
+});
+
+// 2. 없는 id 는 무시 · update 와 remove 가 겹치면 remove 우선
+check("2. 없는 id 는 무시 · update+remove 는 remove 우선", assert => {
+  const result = apply(patch({
+    xo: "patch/1",
+    update: [{ id: "zzz", title: "없는 일정" }, { id: "b", day: 3 }],
+    remove: ["b", "nope"],
+  }), trip, items, wishes, 1000);
+  assert(result.changes.length === 1, "변경 1건");
+  assert(result.changes[0].kind === "remove" && result.changes[0].id === "b", "remove 우선");
+  assert(!result.items.some(i => i.id === "b"), "b 삭제");
+  assert(result.items.some(i => i.id === "a") && result.items.some(i => i.id === "c"), "나머지는 유지");
+});
+
+// 3. add 는 시간 위치 · "-" 는 그날 끝 · id 는 ai_<nowMs>_<순번>
+check('3. add 시간 위치 · "-" 는 그날 끝 · id ai_<nowMs>_<순번>', assert => {
+  const result = apply(patch({
+    xo: "patch/1",
+    add: [
+      { day: 1, time: "11:00", cat: "SHOP", title: "새 곳" },
+      { day: 1, time: "-", title: "아무때나" },
+    ],
+  }), trip, items, wishes, 777);
+  const day1 = result.items.filter(i => i.day === 1).map(i => i.title);
+  assert(day1.join(",") === "아침,새 곳,쇼핑,아무때나", "1일차 순서: " + day1.join(","));
+  const added = result.items.find(i => i.title === "새 곳");
+  assert(added && added.id === "ai_777_1", "첫 새 일정 id");
+  const anytime = result.items.find(i => i.title === "아무때나");
+  assert(anytime && anytime.id === "ai_777_2", "둘째 새 일정 id");
+  assert(anytime.cat === "ETC", "분류 없으면 ETC");
+  assert(anytime.mapQuery === "아무때나", "mapQuery 기본값은 이름");
+  assert(anytime.durationMinutes === 30 && anytime.cost === null, "나머지 기본값");
+  // apply 는 검사를 하지 않는다 — 검사 대상 id 만 checkIds 로 돌려준다.
+  assert(anytime.status === "" && anytime.statusTone === "none", "검사 전에는 상태 그대로");
+  assert(anytime.flag === "", "flag 비어 있음");
+  assert(result.flagged === 0, "apply 의 flagged 는 0");
+  assert(result.checkIds.join(",") === "ai_777_1,ai_777_2", "checkIds 는 add id");
+  assert(result.changes.filter(c => c.kind === "add").length === 2, "add 변경 2건");
+});
+
+// 4. 날짜 이동은 새 날의 시간 위치로
+check("4. day 이동은 새 날 시간 위치로", assert => {
+  const result = apply(patch({
+    xo: "patch/1",
+    update: [{ id: "b", day: 2 }],
+  }), trip, items, wishes, 1000);
+  const ids = result.items.filter(i => i.day === 2).map(i => i.id);
+  assert(ids.join(",") === "c,b", "2일차 순서: " + ids.join(","));
+  assert(result.changes.length === 1 && result.changes[0].fields[0].name === "day", "day 변경 1건");
+  assert(result.changes[0].fields[0].before === "1" && result.changes[0].fields[0].after === "2", "일차 1 → 2");
+  assert(items[1].day === 1, "원본 일정은 그대로");
+});
+
+// 5. 잘못된 값은 필드만 버림
+check("5. 잘못된 time·statusTone·day·cat 은 버림", assert => {
+  const result = apply(patch({
+    xo: "patch/1",
+    update: [
+      { id: "a", time: "오후 2시", statusTone: "red", cat: "XYZ" },
+      { id: "c", day: 99 },
+    ],
+  }), trip, items, wishes, 1000);
+  assert(result.changes.length === 0, "잘못된 값은 변경 없음");
+
+  const added = apply(patch({
+    xo: "patch/1",
+    add: [{ day: 1, time: "오후 2시", cat: "SHOP", title: "못 넣는 일정" }],
+  }), trip, items, wishes, 1000);
+  assert(added.items.length === items.length, "잘못된 time 의 add 는 버림");
+});
+
+// 6. ```json 울타리 · 앞 설명 문장 · \[ \] 복사 이스케이프
+check("6. 울타리·앞 문장·복사 이스케이프를 읽음", assert => {
+  const raw = '고쳤습니다.\n```json\n{"xo":"patch/1","summary":"정리","update":[{"id":"a","memo":"\\[예약\\] 19:30"}]}\n```';
+  const result = apply(raw, trip, items, wishes, 1000);
+  assert(result !== null, "패치로 읽힘");
+  assert(result.changes.length === 1, "변경 1건");
+  assert(result.items.find(i => i.id === "a").memo === "[예약] 19:30", "이스케이프 걷어 냄");
+  assert(result.summary === "정리", "summary 유지");
+});
+
+// 7. 살 것 nameLocal·note 채우기 · 빈 값·없는 id 무시
+check("7. 살 것 현지어·설명 채우기 · 빈 값·없는 id 무시", assert => {
+  const result = apply(patch({
+    xo: "patch/1",
+    wish: [
+      { id: "w1", nameLocal: "菓子", note: "달콤한 과자" },
+      { id: "w2", nameLocal: "", note: "   " },
+      { id: "w9", nameLocal: "없는 살 것" },
+    ],
+  }), trip, items, wishes, 1000);
+  const w1 = result.wishes.find(w => w.id === "w1");
+  assert(w1.nameLocal === "菓子" && w1.note === "달콤한 과자", "w1 채움");
+  const w2 = result.wishes.find(w => w.id === "w2");
+  assert(w2.nameLocal === "" && w2.note === "", "빈 값은 안 바꿈");
+  assert(result.changes.length === 1 && result.changes[0].kind === "wish", "wish 변경 1건");
+  assert(wishes[0].nameLocal === "", "원본 살 것은 그대로");
+});
+
+// 8. isPatch · apply null
+check("8. isPatch 판별 · 쓰레기 답은 null", assert => {
+  assert(isPatch('{"xo":"patch/1","summary":"x"}') === true, "xo 표시만 있어도 패치");
+  assert(isPatch('설명\n```json\n{"update":[]}\n```') === true, "배열이 있으면 패치");
+  assert(isPatch('{"title":"여행"}') === false, "배열·xo 없으면 패치 아님");
+  assert(isPatch("그냥 글") === false, "JSON 이 아니면 패치 아님");
+  assert(apply("그냥 글", trip, items, wishes, 1000) === null, "쓰레기는 null");
+  assert(apply('{"title":"여행"}', trip, items, wishes, 1000) === null, "패치 아니면 null");
+});
+
+// 9. 부탁 문구: 범위·빈 필드·부탁·답 형식
+check('9. prompt 범위·빈 필드·부탁·"xo":"patch/1"', assert => {
+  const request = "둘째 날 오후를 쇼핑으로 바꿔 줘";
+  const scoped = prompt(trip, items, wishes, 2, request);
+  assert(scoped.includes(request), "부탁 문구 포함");
+  assert(scoped.includes('"xo":"patch/1"'), "답 형식 포함");
+  assert(scoped.includes("점심"), "2일차 일정 포함");
+  assert(scoped.includes('"id":"c"'), "2일차 일정 id 포함");
+  assert(!scoped.includes('"id":"a"') && !scoped.includes('"id":"b"'), "1일차 일정 제외");
+  assert(scoped.includes("2일차만"), "하루 범위 안내");
+
+  const all = prompt(trip, items, wishes, null, "정리해 줘");
+  assert(all.includes("전체"), "전체 범위 안내");
+  assert(!all.includes('"memo":""'), "빈 문자열 필드 제외");
+  assert(!all.includes('"statusTone":"none"'), "기본 statusTone 제외");
+  assert(!all.includes('"isFixedTime":false'), "기본 isFixedTime 제외");
+  assert(all.includes("과자"), "살 것 이름 포함");
+});
+
+// 10. add 의 AI 좌표는 버리고, 주소로 못 구하면 no_coord
+check("10. add 의 AI 좌표를 버리고 no_coord", assert => {
+  const result = apply(patch({
+    xo: "patch/1",
+    add: [{ day: 1, time: "18:00", cat: "ETC", title: "새 곳", address: "東京都千代田区", lat: 35.0, lon: 139.0 }],
+  }), trip, tokyoItems, wishes, 2000);
+  const added = result.items.find(i => i.title === "새 곳");
+  assert(added && added.lat === null && added.lon === null, "AI 좌표 버림");
+  assert(result.checkIds.join(",") === added.id, "checkIds 는 add id");
+  assert(result.flagged === 0, "apply 는 검사 안 함");
+  const found = XO_AI_CHECK.check(result.items, { onlyIds: result.checkIds, reference: tokyoItems });
+  const entry = found.flagged.find(f => f.id === added.id);
+  assert(entry && entry.codes.includes("no_coord"), "주소는 있지만 좌표 없음");
+  assert(added.status === "" && added.memo === "", "status·memo 그대로");
+  assert(added.flag === "주소로 위치를 못 찾음", "flag 문구: " + added.flag);
+});
+
+// 11. 가까운 곳은 걸리지 않음
+check("11. 가까운 add 는 통과", assert => {
+  const result = apply(patch({
+    xo: "patch/1",
+    add: [{ day: 1, time: "18:00", cat: "MEAL", title: "가까운 점심", address: "東京都中央区", lat: 35.0, lon: 139.0 }],
+  }), trip, tokyoItems, wishes, 3000);
+  const added = result.items.find(i => i.title === "가까운 점심");
+  // fillItems 가 주소로 구했다고 가정.
+  added.lat = 35.68;
+  added.lon = 139.76;
+  const found = XO_AI_CHECK.check(result.items, { onlyIds: result.checkIds, reference: tokyoItems });
+  assert(found.flagged.length === 0, "걸리지 않음");
+  assert(added.flag === "", "flag 빔");
+});
+
+// 12. 주소 없음 → no_address, memo·status 는 그대로
+check("12. 주소 없으면 no_address · memo·status 그대로", assert => {
+  const list = [
+    { id: "x", day: 1, time: "09:00", cat: "ETC", title: "어딘가", address: "", memo: "원래 메모", status: "예약", statusTone: "positive" },
+  ];
+  const found = XO_AI_CHECK.check(list, { onlyIds: ["x"] });
+  const entry = found.flagged.find(f => f.id === "x");
+  assert(entry && entry.codes.join(",") === "no_address", "no_address");
+  assert(entry && entry.reason === "주소 없음", "이유 문구");
+  assert(list[0].flag === "주소 없음", "flag 씀");
+  assert(list[0].memo === "원래 메모" && list[0].status === "예약" && list[0].statusTone === "positive", "memo·status 그대로");
+});
+
+// 13. 그날 동선에서 60km 넘게 먼 항목은 far
+check("13. 200km 넘게 떨어진 항목은 far", assert => {
+  const list = tokyoItems.concat([
+    { id: "o1", day: 1, time: "18:00", cat: "MEAL", title: "오사카", address: "大阪府大阪市", lat: 34.6937, lon: 135.5023 },
+  ]);
+  const found = XO_AI_CHECK.check(list, { newTrip: true });
+  const osaka = found.flagged.find(f => f.id === "o1");
+  assert(osaka && osaka.codes.includes("far"), "far 코드");
+  assert(osaka && /^그날 동선에서 \d+km 떨어져 있어요$/.test(osaka.reason), "거리 문구: " + (osaka && osaka.reason));
+  assert(!found.flagged.some(f => f.id === "t1"), "가까운 곳은 아님");
+});
+
+// 14. 일차마다 도시가 달라도 먼 곳으로 오탐하지 않음
+check("14. 도쿄 1~2일차 + 교토 3일차는 far 아님", assert => {
+  const found = XO_AI_CHECK.check(cityItems, { newTrip: true });
+  assert(found.flagged.length === 0, "걸린 곳 없음: " + JSON.stringify(found.flagged));
+});
+
+// 15. 시간 겹침은 새 여행만, 다음 일정에 붙는다
+check("15. 앞 일정과 시간이 겹치면 time_overlap", assert => {
+  const list = [
+    { id: "m1", day: 1, time: "09:00", cat: "MEAL", title: "아침", durationMinutes: 120, address: "東京都", lat: 35.6812, lon: 139.7671 },
+    { id: "m2", day: 1, time: "10:00", cat: "ETC", title: "다음", durationMinutes: 30, address: "東京都", lat: 35.6895, lon: 139.6917 },
+    { id: "m3", day: 1, time: "13:00", cat: "ETC", title: "여유", durationMinutes: 30, address: "東京都", lat: 35.6586, lon: 139.7454 },
+  ];
+  const found = XO_AI_CHECK.check(list, { newTrip: true });
+  assert(found.flagged.some(f => f.id === "m2" && f.codes.includes("time_overlap")), "m2 겹침");
+  assert(!found.flagged.some(f => f.id === "m1"), "앞 일정은 아님");
+  const patchTrip = XO_AI_CHECK.check(list, { newTrip: false });
+  assert(!patchTrip.flagged.some(f => f.id === "m2"), "패치에서는 시간 겹침 안 봄");
+});
+
+// 16. mergeFix — 받은 필드만, 주소가 바뀌면 좌표 지움
+check("16. mergeFix 는 사실 필드만 합친다", assert => {
+  const list = [
+    {
+      id: "a", day: 1, time: "09:00", cat: "MEAL", title: "이름", nameLocal: "名前",
+      address: "옛 주소", sourceUrl: "", unverified: "옛 메모", memo: "메모", status: "예약",
+      lat: 35.1, lon: 139.1, durationMinutes: 60, cost: 100,
+    },
+  ];
+  const changed = XO_AI_CHECK.mergeFix(list, [
+    { id: "a", title: "새 이름", nameLocal: "新名前", address: "새 주소", sourceUrl: "https://example.com", memo: "무시", day: 3, lat: 1, lon: 2 },
+    { id: "zzz", title: "없는 id" },
+  ]);
+  assert(changed.join(",") === "a", "바뀐 id 목록");
+  // 받은 nameLocal 이 원래와 달라(title 은 거절) — 장소 바꾸기 방지 규칙.
+  assert(list[0].title === "이름", "nameLocal 이 바뀌면 title 은 그대로: " + list[0].title);
+  assert(list[0].nameLocal === "新名前", "이름 합침");
+  assert(list[0].address === "새 주소" && list[0].sourceUrl === "https://example.com", "주소·출처 합침");
+  assert(list[0].memo === "메모" && list[0].status === "예약", "memo·status 그대로");
+  assert(list[0].day === 1 && list[0].time === "09:00" && list[0].cat === "MEAL", "일차·시간·분류 그대로");
+  assert(list[0].durationMinutes === 60 && list[0].cost === 100, "머무는 시간·비용 그대로");
+  assert(list[0].lat === null && list[0].lon === null, "주소 바뀌면 좌표 지움");
+  assert(list[0].unverified === "옛 메모", "안 준 unverified 는 그대로");
+});
+
+// 17. 옛 memo 경고 줄 옮기기
+check('17. migrateMemoFlag — "⚠ 확인:" 줄 모두 지우고 flag 로', assert => {
+  const item = { memo: "⚠ 확인: A\n⚠ 확인: A\n원래 메모", status: "확인 필요", statusTone: "alert" };
+  XO_AI_CHECK.migrateMemoFlag(item);
+  assert(item.memo === "원래 메모", "memo: " + item.memo);
+  assert(item.flag === "A", "flag: " + item.flag);
+  assert(item.status === "" && item.statusTone === "none", "status 정리");
+
+  const keep = { memo: "⚠ 확인: B\n본문", flag: "이미" };
+  XO_AI_CHECK.migrateMemoFlag(keep);
+  assert(keep.flag === "이미", "이미 flag 가 있으면 그대로");
+  assert(keep.memo === "본문", "memo 경고 줄은 지움");
+});
+
+// 18. sameAsBefore · retryable
+check("18. sameAsBefore · retryable", assert => {
+  const prev = [{ id: "a", codes: ["no_coord"], reason: "x" }];
+  assert(XO_AI_CHECK.sameAsBefore(prev, [{ id: "a", codes: ["no_coord"], reason: "다른 문구" }]) === true, "같음");
+  assert(XO_AI_CHECK.sameAsBefore(prev, [{ id: "a", codes: ["far"] }]) === false, "코드 다름");
+  assert(XO_AI_CHECK.sameAsBefore(prev, [{ id: "b", codes: ["no_coord"] }]) === false, "id 다름");
+  assert(XO_AI_CHECK.sameAsBefore([{ id: "a", codes: ["time_overlap"] }], []) === true, "다시 묻기 대상이 없으면 같음");
+  const retry = XO_AI_CHECK.retryable([
+    { id: "a", codes: ["far"] },
+    { id: "b", codes: ["time_overlap"] },
+    { id: "c", codes: ["unverified"] },
+  ]);
+  assert(retry.length === 1 && retry[0].id === "a", "far 만 다시 묻기");
+});
+
+// 19. geo.isJapanese
+check("19. geo.isJapanese", assert => {
+  const geo = globalThis.XO_GEO;
+  assert(geo.isJapanese("東京都千代田区丸の内1-1", "") === true, "일본 주소");
+  assert(geo.isJapanese("大阪府大阪市北区", "") === true, "府 + 한자");
+  assert(geo.isJapanese("東京", "ja") === true, "ja 언어 + 한자");
+  assert(geo.isJapanese("Tokyo Station", "ja") === false, "일본어 문자 없음");
+  assert(geo.isJapanese("서울특별시", "ja") === false, "한국 주소");
+  assert(geo.isJapanese("", "ja") === false, "빈 주소");
+});
+
+// 20. 장소를 바꾼 update 만 checkIds, lat/lon 은 무시
+check("20. update checkIds 는 장소 변경만 · lat/lon 무시", assert => {
+  const result = apply(patch({
+    xo: "patch/1",
+    update: [
+      { id: "a", memo: "메모만", lat: 1, lon: 2 },
+      { id: "b", title: "새 이름" },
+    ],
+  }), trip, items, wishes, 1000);
+  assert(result.checkIds.join(",") === "b", "checkIds: " + result.checkIds.join(","));
+  assert(result.items.find(i => i.id === "a").memo === "메모만", "메모 update 반영");
+  assert(result.items.find(i => i.id === "b").title === "새 이름", "이름 update 반영");
+  assert(result.items.find(i => i.id === "a").lat == null, "lat 무시");
+});
+
+// 21. promptData 모양
+check("21. promptData — 범위·짧은 항목(lat/lon 제외)", assert => {
+  const data = XO_AI_PATCH.promptData(trip, items, wishes, 2);
+  assert(data.scope === "2일차만", "scope");
+  assert(data.trip.where === "도쿄", "where");
+  assert(data.trip.days.length === 3 && data.trip.days[0].index === 1, "days");
+  assert(data.items.length === 1 && data.items[0].id === "c", "2일차 항목만");
+  assert(!("lat" in data.items[0]) && !("lon" in data.items[0]), "lat/lon 없음");
+  assert(Array.isArray(data.wishes) && data.wishes.length === 2, "wishes");
+});
+
+// 22. GSI 도도부현 판단 — 都·道·府·県 글자 하나로 버리지 않는다
+check("22. GSI 도도부현 판단은 47개 이름으로", assert => {
+  const geo = globalThis.XO_GEO;
+  assert(geo.prefectureMatches("渋谷区道玄坂1-2-3", "東京都渋谷区道玄坂") === true, "渋谷区道玄坂 (道 글자)");
+  assert(geo.prefectureMatches("京都市東山区祇園町", "京都府京都市東山区") === true, "京都市東山区 (都)");
+  assert(geo.prefectureMatches("東京都渋谷区神宮前1-1", "東京都渋谷区") === true, "맞는 도도부현");
+  assert(geo.prefectureMatches("東京都渋谷区神宮前1-1", "大阪府大阪市") === false, "다른 도도부현은 거절");
+  assert(geo.prefectureMatches("京都府京都市", "東京都千代田区") === false, "京都府 ≠ 東京都");
+  assert(geo.prefectureMatches("5 Avenue Anatole France, Paris", "Paris") === true, "도도부현 없으면 통과");
+});
+
+// 23. mergeFix 빈 값은 기존 값 유지 · 이름만 바꾸는 title 은 거절
+check("23. mergeFix 빈 값 무시 · title 바꾸기 거절", assert => {
+  const list = [{
+    id: "a", day: 1, time: "09:00", cat: "MEAL", title: "이름", nameLocal: "名前",
+    address: "東京都渋谷区", sourceUrl: "옛 출처", unverified: "옛 확인",
+    lat: 35.1, lon: 139.1,
+  }];
+  const changed = XO_AI_CHECK.mergeFix(list, [
+    { id: "a", title: "다른 장소", nameLocal: "別の店", address: "", sourceUrl: "", unverified: "" },
+  ]);
+  assert(list[0].title === "이름", "nameLocal 도 바뀌면 title 은 거절: " + list[0].title);
+  assert(list[0].nameLocal === "別の店", "nameLocal 은 받음");
+  assert(list[0].address === "東京都渋谷区", "빈 주소는 무시");
+  assert(list[0].sourceUrl === "옛 출처", "빈 출처는 무시");
+  assert(list[0].unverified === "", "빈 unverified 는 지움");
+  assert(list[0].lat === 35.1 && list[0].lon === 139.1, "주소 그대로면 좌표 유지");
+  assert(changed.join(",") === "a", "바뀐 id");
+
+  const same = [{ id: "b", title: "이름", nameLocal: "名前", address: "주소" }];
+  XO_AI_CHECK.mergeFix(same, [{ id: "b", title: "정확한 이름", nameLocal: "名前" }]);
+  assert(same[0].title === "정확한 이름", "nameLocal 이 그대로면 title 받음");
+
+  const plain = [{ id: "c", title: "옛", nameLocal: "名前", address: "주소" }];
+  XO_AI_CHECK.mergeFix(plain, [{ id: "c", title: "새" }]);
+  assert(plain[0].title === "새", "nameLocal 없이 온 title 은 받음");
+});
+
+// 24. trip_day 정규화 — day 는 요청한 일차로, id 는 d{day}-{두자리} 로 다시 매긴다
+check("24. trip_day day·id 정규화", assert => {
+  // ai-wizard.js 는 const aiWizard = (() => …)() — 뒤 스크립트에서 이름으로 접근한다.
+  const items = aiWizard.parseDayItems(JSON.stringify({ items: [
+    { id: "d1-01", day: 1, time: "09:00", cat: "", title: " 첫 곳 " },
+    { id: "d1-01", day: 2, time: "10:00", title: "둘째" },
+    { id: "x", day: 3, time: "", title: "시각 없음" },
+  ] }), 3);
+  assert(items.length === 2, "시각 없는 항목은 버림 (실제 " + items.length + ")");
+  assert(items[0].day === 3 && items[1].day === 3, "day 는 요청한 일차로");
+  assert(items[0].id === "d3-01" && items[1].id === "d3-02", "id 재매김: " + items.map(i => i.id).join(","));
+  assert(items[0].title === "첫 곳", "제목 앞뒤 공백 정리");
+  assert(items[0].cat === "ETC", "분류 없으면 ETC");
+});
+
+// 25. renamed — 이름만 바뀌고 주소가 그대로면 경고 + 다시 묻기 대상
+check("25. renamed flag", assert => {
+  const list = [
+    { id: "a", day: 1, time: "09:00", cat: "MEAL", title: "새 이름", address: "東京都", lat: 35.68, lon: 139.76 },
+  ];
+  const found = XO_AI_CHECK.check(list, { onlyIds: ["a"], renamedIds: new Set(["a"]) });
+  const entry = found.flagged.find(f => f.id === "a");
+  assert(entry && entry.codes.includes("renamed"), "renamed 코드");
+  assert(entry && entry.reason === "장소 이름이 바뀌었는데 주소는 그대로예요", "이유 문구: " + (entry && entry.reason));
+  assert(XO_AI_CHECK.retryable(found.flagged).some(f => f.id === "a"), "다시 묻기 대상");
+  assert(list[0].lat === 35.68 && list[0].lon === 139.76, "좌표는 그대로");
+});
+
+// ---- 공통 예제(shared/test-cases.js) — 웹·앱이 같은 입력·같은 기대값 ----------
+const shared = globalThis.XO_TEST_CASES;
+shared.cases.forEach(testCase => {
+  check("공통: " + testCase.name, assert => {
+    const expect = testCase.expect || {};
+    const result = apply(testCase.answer, shared.trip, shared.items, [], 1000);
+    if (expect["null"]) {
+      assert(result === null, "null 이어야 함");
+      return;
+    }
+    assert(result !== null, "패치로 읽힘");
+    if (!result) return;
+    if (expect.changes !== undefined) {
+      assert(
+        result.changes.length === expect.changes,
+        "변경 " + expect.changes + "건 (실제 " + result.changes.length + ")",
+      );
+    }
+    if (expect.order) {
+      Object.keys(expect.order).forEach(day => {
+        const actual = result.items
+          .filter(item => Number(item.day) === Number(day))
+          .map(item => item.id);
+        assert(
+          actual.join(",") === expect.order[day].join(","),
+          day + "일차 순서: " + actual.join(","),
+        );
+      });
+    }
+    if (expect.missing) {
+      expect.missing.forEach(id => {
+        assert(!result.items.some(item => item.id === id), id + " 삭제");
+      });
+    }
+    if (expect.titles) {
+      Object.keys(expect.titles).forEach(id => {
+        const item = result.items.find(entry => entry.id === id);
+        assert(item && item.title === expect.titles[id], id + " 제목: " + (item && item.title));
+      });
+    }
+  });
+});
+
+// ---- 화면에 결과 ----------------------------------------------------------
+const list = document.getElementById("list");
+results.forEach(result => {
+  const li = document.createElement("li");
+  li.className = result.ok ? "pass" : "fail";
+  li.textContent = (result.ok ? "PASS " : "FAIL ") + result.name;
+  if (result.notes.length) {
+    const notes = document.createElement("span");
+    notes.className = "notes";
+    notes.textContent = "— " + result.notes.join(" / ");
+    li.appendChild(notes);
+  }
+  list.appendChild(li);
+});
+
+const passed = results.filter(result => result.ok).length;
+const summary = document.getElementById("sum");
+summary.textContent = (passed === results.length ? "모두 통과" : "실패 있음") +
+  " — " + passed + "/" + results.length;
+summary.className = "sum " + (passed === results.length ? "pass" : "fail");
+console.log("[ai-patch.test] " + passed + "/" + results.length);
+</script>
+</body>
+</html>
