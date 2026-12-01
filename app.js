@@ -36,7 +36,7 @@ const AI_PROMPT_TEXT = [
   "",
   "[출력 규칙]",
   "1. JSON만 출력한다. 설명·인사·코드펜스(```) 금지. 첫 글자는 {, 마지막 글자는 }.",
-  "2. 모르는 값은 지어내지 않는다. 확실하지 않은 좌표는 lat/lon을 아예 넣지 않는다.",
+  "2. 모든 items 에 address(현지어 정식 주소)와 lat·lon(소수 6자리 위도·경도)을 꼭 넣는다. 이동(MOVE)은 도착지 기준. 좌표가 확실하지 않아도 비우지 말고 가장 가까운 대표 지점의 값을 쓴다. address·lat·lon 말고 다른 모르는 값은 지어내지 않는다.",
   "3. 시각은 24시간 HH:mm. 하루 안에서 앞 일정의 시작 + 소요 + 이동으로 자연스럽게 이어지게 하고, 예약·입장처럼 시각이 정해진 일정만 isFixedTime 을 true 로 둔다.",
   "4. 이동은 별도 일정(cat \"MOVE\")으로 넣지 말고, 다음 일정의 route 에 \"🚶 도보 약 12분\" / \"🚃 전철 약 15분\" 처럼 적는다(이모지는 🚶🚃🚌🚕 중).",
   "5. 일본어권이면 실제 상호와 주소를 쓰고, showCards 에 그 장소에서 쓸 일본어 문장(원문 japanese, 한국어 발음 reading, 뜻 korean)을 2~5개 넣는다. 일본어권이 아니면 showCards 는 빈 배열로 두고 languageCode 만 정확히 적는다(앱이 '현지어 번역'으로 연결한다).",
@@ -86,10 +86,11 @@ const AI_PROMPT_TEXT = [
   "      \"statusTone\": \"none\",",
   "      \"memo\": \"운영시간·예약·현금 여부 등 실제로 필요한 것만\",",
   "      \"mapQuery\": \"장소 이름과 주소 (지도 검색용)\",",
+  "      \"address\": \"현지어 정식 주소 (예: 5 Avenue Anatole France, 75007 Paris)\",",
   "      \"durationMinutes\": 60,",
   "      \"isFixedTime\": false,",
-  "      \"lat\": 48.8584,",
-  "      \"lon\": 2.2945",
+  "      \"lat\": 48.858370,",
+  "      \"lon\": 2.294481",
   "    }",
   "  ],",
   "  \"spots\": [",
@@ -102,8 +103,8 @@ const AI_PROMPT_TEXT = [
   "      \"route\": \"가는 법 한 줄\",",
   "      \"cost\": 12000,",
   "      \"memo\": \"메모\",",
-  "      \"lat\": 48.8584,",
-  "      \"lon\": 2.2945",
+  "      \"lat\": 48.858370,",
+  "      \"lon\": 2.294481",
   "    }",
   "  ],",
   "  \"tickets\": [",
@@ -1867,6 +1868,18 @@ document.addEventListener("click", async event => {
     case "new-item": openItemEditor(null); break;
     case "recalc": if (trip) { setItems(trip, model.recalculate(itemsOf(trip), day)); render(); } break;
     case "route-open": openExternal(btn.dataset.url); break;
+    case "kml-download": {
+      if (!trip) break;
+      const rawDay = String(btn.dataset.day || "").trim();
+      const dayArg = rawDay === "" ? null : Number(rawDay);
+      if (dayArg != null && !Number.isFinite(dayArg)) break;
+      const kml = model.buildTripKml(trip, itemsOf(trip), itemPointOf(trip), dayArg);
+      if (!kml.placed) { toast("좌표를 찾은 장소가 아직 없어요. 일정 제목을 장소 이름으로 쓰거나 지도 검색어를 넣어 주세요."); break; }
+      const suffix = dayArg == null ? "all" : "day" + dayArg;
+      download(`${fileSafe(trip.id) || "trip"}-${suffix}.kml`, kml.text, "application/vnd.google-earth.kml+xml");
+      toast(`${kml.placed}곳 동선 KML을 내려받았어요${kml.skipped ? ` · 좌표를 못 찾아 ${kml.skipped}곳 빠짐` : ""} · 구글 내 지도(PC)에서 가져오기 하면 지도 한 장에 다 보여요`);
+      break;
+    }
     case "next-open": { const it = trip ? itemsOf(trip).find(i => i.id === btn.dataset.id) : null; if (it) { day = it.day; openItemDetail(it); } break; }
     case "item-detail": { const it = trip ? itemsOf(trip).find(i => i.id === btn.dataset.id) : null; if (it) openItemDetail(it); break; }
     case "item-edit": { const it = trip ? itemsOf(trip).find(i => i.id === btn.dataset.id) : null; if (it) openItemEditor(it); break; }

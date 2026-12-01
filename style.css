@@ -2014,6 +2014,10 @@ html:has(.ai-wizard[open], .ai-sheet[open]) { overflow: hidden; }
 .icon-action.labeled.filled { background: transparent; color: var(--on-surface); }
 .icon-action.labeled.filled .icon-box { background: var(--primary); color: var(--on-primary); }
 .icon-action .icon-label { font-size: 10.5px; line-height: 13px; white-space: nowrap; letter-spacing: 0; }
+/* ---- 동선 KML 버튼 줄: 길안내와 같은 동선을 한 장으로 ---------------- */
+.kml-row { display: flex; gap: 8px; overflow-x: auto; padding: 2px 22px 2px; scrollbar-width: none; }
+.kml-row::-webkit-scrollbar { display: none; }
+.kml-row .button--outline { flex: 0 0 auto; white-space: nowrap; }
 .schedule-empty { padding: 14px 22px 22px; }
 .schedule-add { padding: 4px 22px 6px; }
 .schedule-add .button, .schedule-empty [data-action="new-item"] { min-height: 44px; }

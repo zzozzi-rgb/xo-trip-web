@@ -658,7 +658,9 @@ globalThis.XO_MODEL = (() => {
       filters: arr(trip.filters).map(filterJson),
       xoRoundTrip: "xo-trip-roundtrip/1",
       guide: "이 JSON은 XO Trip의 일정 원본입니다. items(와 days)만 고쳐서, 설명 없이 JSON 하나로만 돌려주세요. " +
-        "고치지 않은 일정은 그대로 두고, 새 일정은 id를 새로 붙이세요. together 는 메이트와 함께하는 일정 표시이니 함부로 지우지 마세요.",
+        "고치지 않은 일정은 그대로 두고, 새 일정은 id를 새로 붙이세요. together 는 메이트와 함께하는 일정 표시이니 함부로 지우지 마세요. " +
+        "모든 items 에 address(현지어 정식 주소)와 lat·lon(소수 6자리 위도·경도)을 꼭 넣으세요. 이동(MOVE)은 도착지 기준입니다. " +
+        "몰라도 비우지 말고 가장 가까운 대표 지점을 쓰세요.",
     };
     return out;
   }
@@ -819,6 +821,137 @@ globalThis.XO_MODEL = (() => {
   function mapUrl(item) {
     const query = text(item.mapQuery) || text(item.title);
     return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(query);
+  }
+
+  // ---- KML ----------------------------------------------------------------
+
+  // 일자별 동선 선 색. KML 은 aabbggrr(알파·파랑·초록·빨강) 순서다. 일곱 날을 넘으면 같은 색을 다시 쓴다.
+  const DAY_LINE_COLORS = ["ff3b6bd6", "ff2fb37a", "ff2f8fe0", "ff8a4bd6", "ffd6a02f", "ff2fc9c1", "ffc92f6b"];
+
+  // XML 특수문자 이스케이프. XML 에 못 쓰는 제어문자는 버린다.
+  function xmlEscape(raw) {
+    let out = "";
+    for (const ch of Array.from(String(raw ?? ""))) {
+      const code = ch.codePointAt(0);
+      if (ch === "&") out += "&amp;";
+      else if (ch === "<") out += "&lt;";
+      else if (ch === ">") out += "&gt;";
+      else if (ch === "\"") out += "&quot;";
+      else if (ch === "'") out += "&apos;";
+      else if (ch === "\n" || ch === "\t") out += ch;
+      else if (ch === "\r") continue;
+      else if (code >= 0x20) out += ch;
+    }
+    return out;
+  }
+
+  function pointOrNull(point) {
+    const lat = numOrNull(point && point.lat);
+    const lon = numOrNull(point && point.lon);
+    if (lat == null || lon == null) return null;
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+    return { lat, lon };
+  }
+
+  function kmlPinName(number, item) {
+    const time = text(item.time).trim();
+    const title = text(item.title).trim().slice(0, 60) || text(item.mapQuery).trim();
+    return [`${number}.`, time, title].filter(part => part !== "").join(" ");
+  }
+
+  function kmlDescription(item) {
+    const memo = text(item.memo).trim().slice(0, 200);
+    const route = text(item.route).trim();
+    return [memo, route].filter(Boolean).join("\n");
+  }
+
+  // 경도,위도,고도 순서.
+  function kmlCoordinates(point) {
+    return point.lon.toFixed(6) + "," + point.lat.toFixed(6) + ",0";
+  }
+
+  // 앱 TripKml.kt 와 같은 모양. pointOf(item) 은 지금 동선 거리 계산과 같은 좌표 찾기(없으면 null).
+  function buildTripKml(trip, items, pointOf, dayIndex) {
+    const oneDay = dayIndex == null ? null : intOr(dayIndex, null);
+    const tripTitle = text(trip && trip.title).trim();
+    const resolve = typeof pointOf === "function"
+      ? item => pointOrNull(pointOf(item))
+      : item => pointOrNull({ lat: item && item.lat, lon: item && item.lon });
+    const list = arr(items);
+
+    const plan = new Map();
+    arr(trip && trip.days)
+      .map(entry => ({ index: intOr(entry.index, 1), date: text(entry.date).trim(), headline: text(entry.headline).trim() }))
+      .sort((a, b) => a.index - b.index)
+      .forEach(day => { if (!plan.has(day.index)) plan.set(day.index, day); });
+    if (oneDay != null) {
+      if (!plan.has(oneDay)) plan.set(oneDay, { index: oneDay, date: "", headline: "" });
+    } else {
+      // 일자 계획에 없는 날에 일정이 남아 있어도 빠뜨리지 않는다.
+      [...new Set(list.map(item => intOr(item.day, 1)))].sort((a, b) => a - b).forEach(day => {
+        if (!plan.has(day)) plan.set(day, { index: day, date: "", headline: "" });
+      });
+    }
+    const outDays = oneDay != null ? [plan.get(oneDay)] : [...plan.values()];
+
+    let placed = 0;
+    let skipped = 0;
+    const xml = [];
+    xml.push(`<?xml version="1.0" encoding="UTF-8"?>`);
+    xml.push(`<kml xmlns="http://www.opengis.net/kml/2.2">`);
+    xml.push(`<Document>`);
+    xml.push(`  <name>${xmlEscape(kmlDocumentName(tripTitle, oneDay != null ? plan.get(oneDay) : null, oneDay))}</name>`);
+
+    outDays.forEach(day => {
+      const color = DAY_LINE_COLORS[((day.index - 1) % DAY_LINE_COLORS.length + DAY_LINE_COLORS.length) % DAY_LINE_COLORS.length];
+      xml.push(`  <Style id="day${day.index}">`);
+      xml.push(`    <LineStyle><color>${color}</color><width>3</width></LineStyle>`);
+      xml.push(`  </Style>`);
+    });
+
+    outDays.forEach(day => {
+      const dayItems = list.filter(item => intOr(item.day, 1) === day.index);
+      const line = [];
+      xml.push(`  <Folder>`);
+      xml.push(`    <name>${xmlEscape(["Day " + day.index, day.date, day.headline].filter(Boolean).join(" · "))}</name>`);
+      dayItems.forEach((item, index) => {
+        const point = resolve(item);
+        if (!point) {
+          // 이동 카드는 "곳"이 아니라서 빠진 곳으로 세지 않는다.
+          if (item.cat !== "MOVE") skipped += 1;
+          return;
+        }
+        placed += 1;
+        const coordinates = kmlCoordinates(point);
+        line.push(coordinates);
+        xml.push(`    <Placemark>`);
+        xml.push(`      <name>${xmlEscape(kmlPinName(index + 1, item))}</name>`);
+        const description = kmlDescription(item);
+        if (description) xml.push(`      <description>${xmlEscape(description)}</description>`);
+        xml.push(`      <Point><coordinates>${coordinates}</coordinates></Point>`);
+        xml.push(`    </Placemark>`);
+      });
+      if (line.length >= 2) {
+        xml.push(`    <Placemark>`);
+        xml.push(`      <name>${xmlEscape("Day " + day.index + " 동선")}</name>`);
+        xml.push(`      <styleUrl>#day${day.index}</styleUrl>`);
+        xml.push(`      <LineString><tessellate>1</tessellate><coordinates>${line.join(" ")}</coordinates></LineString>`);
+        xml.push(`    </Placemark>`);
+      }
+      xml.push(`  </Folder>`);
+    });
+
+    xml.push(`</Document>`);
+    xml.push(`</kml>`);
+    xml.push("");
+    return { text: xml.join("\n"), placed, skipped };
+  }
+
+  // Document 이름 — "<여행 제목> · Day N (12/8)" 또는 "<여행 제목> · 전체".
+  function kmlDocumentName(base, day, oneDay) {
+    if (oneDay == null) return base ? base + " · 전체" : "전체";
+    const tail = "Day " + oneDay + (day && day.date ? " (" + day.date + ")" : "");
+    return base ? base + " · " + tail : tail;
   }
 
   // ---- MateShare.kt -------------------------------------------------------
@@ -1286,6 +1419,7 @@ globalThis.XO_MODEL = (() => {
     removeItem,
     daySegments,
     mapUrl,
+    buildTripKml,
     isPrivate,
     pickableItems,
     shareableItems,

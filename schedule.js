@@ -80,6 +80,7 @@ function schedulePage(trip) {
   parts.push(dayTabs(trip, items, dayIndex));
   parts.push(dayHeader(trip, dayIndex, dayItems, done));
   parts.push(iconRow(trip));
+  parts.push(kmlRow(trip, dayIndex));
   if (dayItems.length || editing) {
     parts.push(`<div class="schedule-add"><button type="button" class="button" data-action="new-item">${icon("add")} 일정 추가</button></div>`);
   }
@@ -941,6 +942,32 @@ function openOfflinePrep() {
   openSheet();
 }
 
+// 일정 카드의 좌표. 항목에 lat/lon 이 있으면 그대로, 없으면 제목·검색어로 추천 장소의 좌표를 찾는다.
+// (동선 거리 계산이 쓰는 것과 같은 장소 좌표 규칙 — 못 찾으면 null.)
+function itemPointOf(trip) {
+  const spots = (trip && Array.isArray(trip.spots)) ? trip.spots : [];
+  return item => {
+    if (!item) return null;
+    if (item.lat != null && item.lon != null) return { lat: item.lat, lon: item.lon };
+    const title = String(item.title || "").trim();
+    const query = String(item.mapQuery || "").trim();
+    const spot = spots.find(s => {
+      if (!s || !s.name) return false;
+      const point = spotPoint(s);
+      return Boolean(point) && (title.includes(s.name) || query.includes(s.name) || (title.length >= 4 && s.name.includes(title.slice(0, 8))));
+    });
+    return spot ? spotPoint(spot) : null;
+  };
+}
+
+// 길안내(5곳씩)와 같은 동선을 KML 한 장으로도 낸다. 구글 지도 경유지 제한이 없다.
+function kmlRow(trip, dayIndex) {
+  return `<div class="kml-row">
+    <button type="button" class="button--outline" data-action="kml-download" data-day="${dayIndex}">지도 한 장으로 (KML)</button>
+    <button type="button" class="button--outline" data-action="kml-download" data-day="">전체 동선 KML</button>
+  </div>`;
+}
+
 function openDayRoute(dayIndex) {
   const trip = activeTrip();
   const place = String(trip.place || "").trim();
@@ -955,9 +982,17 @@ function openDayRoute(dayIndex) {
     return;
   }
   if (segments.length === 1) { openExternal(segments[0].url); return; }
+  const dayKml = model.buildTripKml(trip, itemsOf(trip), itemPointOf(trip), dayIndex);
   showDialog("그날 동선 지도", `<div class="manage-actions">
     <p class="meta">${stops.length}곳을 이어 엽니다 (새 창).</p>
     ${segments.map(s => `<button type="button" class="button button--outline" data-action="route-open" data-url="${escape(s.url)}">${s.from}–${s.to}번 경로 열기</button>`).join("")}
+    <button type="button" class="button button--outline" data-action="kml-download" data-day="${dayIndex}">지도 한 장으로 (KML)</button>
+    <button type="button" class="button button--outline" data-action="kml-download" data-day="">전체 동선 KML</button>
+    <p class="meta">${dayKml.placed
+      ? `${dayKml.placed}곳을 한 장에 담아요.${dayKml.skipped ? ` 좌표를 못 찾은 ${dayKml.skipped}곳은 빠져요.` : ""}`
+      : dayKml.skipped
+        ? `좌표를 못 찾은 ${dayKml.skipped}곳은 담지 못해요. 일정 제목을 장소 이름으로 쓰거나 지도 검색어를 넣어 주세요.`
+        : "이 날은 담을 일정이 없어요."} 구글 내 지도(PC)에서 가져오기 하면 지도 한 장에 다 보여요.</p>
   </div>`);
 }
 

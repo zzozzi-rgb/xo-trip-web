@@ -232,10 +232,7 @@ function renderPhraseSheet(trip, pack) {
     focusedCards.forEach(c => parts.push(phraseRowHtml(c, pack.code)));
   }
 
-  if (tripCards.length) {
-    parts.push(phraseSection("이번 여행", ""));
-    tripCards.forEach(c => parts.push(phraseRowHtml(c, pack.code)));
-  }
+  // '이번 여행' 묶음은 뺐다 — 숙소·수령처는 '이 여행 장소'에, 나머지 문장은 상황별 묶음에 이미 있다.
 
   // 일정이 어느 정도 채워지면 장소 카드가 자동으로 생긴다(택시 기사에게 보여 주기 좋게).
   const placeCards = P.tripPlaceCards ? P.tripPlaceCards(items, pack.code) : [];
