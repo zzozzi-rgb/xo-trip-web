@@ -34,7 +34,7 @@ globalThis.XO_AI_RULES = /*BEGIN*/{
       "phrases": {
         "template": "아래 DATA 의 언어(languageCode·languageName)로, 한국인 여행자가 DATA 의 여행지에서 화면을 보여 주거나 읽어서 쓸 회화 카드 묶음을 JSON 하나로 만든다. 장소·일정은 만들지 않는다.\n\n[규칙]\n- 그 나라 사람이 실제로 쓰는 자연스럽고 공손한 표현만 쓴다. 직역투·지어낸 고유명사·가격·전화번호를 넣지 않는다.\n- 묶음은 restaurant(식당·카페·계산), shop(쇼핑), stay(숙소·짐·체크인), move(택시·길찾기·교통), basic(어디서나: 인사·감사·화장실·와이파이 등), emergency(병원·약국·여권 분실·아이) 여섯 개. 각 4~7문장, 모두 30~36문장.\n- restaurant 의 첫 카드는 title \"예약자\", korean \"예약했어요\" 인 '예약했어요' 문장.\n- 카드: title(한국어 2~6글자 짧은 이름), line(현지어 원문), reading(현지어를 한국어로 소리 나는 대로), korean(한국어 뜻).\n- label 은 한국어 언어 이름(예: 스페인어), native 는 그 언어로 쓴 언어 이름(예: Español), locale 은 BCP 47 태그(예: es-ES).\n\n[JSON 형식]\n{\"languageCode\": \"es\", \"label\": \"스페인어\", \"native\": \"Español\", \"locale\": \"es-ES\", \"groups\": {\"restaurant\": [{\"title\": \"예약자\", \"line\": \"Tengo una reserva.\", \"reading\": \"뗑고 우나 레세르바\", \"korean\": \"예약했어요\"}], \"shop\": [], \"stay\": [], \"move\": [], \"basic\": [], \"emergency\": []}}\n\nDATA (JSON):\n{{DATA}}",
         "search": false,
-        "maxTokens": 6000,
+        "maxTokens": 16000,
         "timeoutSec": 90
       }
 
