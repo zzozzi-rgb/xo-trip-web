@@ -408,6 +408,16 @@ globalThis.XO_PHRASES = (() => {
     });
 
     if (Object.keys(groups).length < MADE_GROUPS_MIN || cardCount < MADE_CARDS_MIN) return null;
+    // 장소 카드 문장(go·checkin·booked) — 내장 언어와 같은 기준. 없으면 이 팩은 쓰지 않는다
+    // (예전에 장소 문장 없이 저장된 팩도 여기서 걸러져 다시 만들어진다).
+    const placeSource = value.place && typeof value.place === "object" ? value.place : {};
+    const place = {};
+    for (const kind of ["go", "checkin", "booked"]) {
+      const entry = placeSource[kind];
+      const textLine = entry && typeof entry === "object" ? cleanText(entry.text) : "";
+      if (!textLine) return null;
+      place[kind] = { text: textLine, read: cleanText(entry.read) };
+    }
     const label = cleanText(value.label) || cleanText(fallbackLabel) || key;
     return {
       code: key,
@@ -417,6 +427,7 @@ globalThis.XO_PHRASES = (() => {
       reservation: null,
       labels: GENERIC_LABELS,
       groups,
+      place,
     };
   }
 
@@ -451,6 +462,19 @@ globalThis.XO_PHRASES = (() => {
 
   function has(code) {
     return of(code) != null;
+  }
+
+  // 회화 카드를 어디서 가져오는지 — 화면·앱·테스트가 같은 판단을 쓴다.
+  //  · "" (언어 모름) → "translate" (번역 창)
+  //  · "ko" (한국어)  → "none"      (카드 필요 없음, 상단 버튼 숨김)
+  //  · 내장 팩 있음   → "builtin"
+  //  · 그 밖의 언어   → "generated" (AI가 만드는 카드)
+  function source(code) {
+    const key = packKey(code);
+    if (!key) return "translate";
+    if (key === "ko") return "none";
+    if (packs[key]) return "builtin";
+    return "generated";
   }
 
   function labelOf(pack, situation) {
@@ -584,8 +608,9 @@ globalThis.XO_PHRASES = (() => {
       entries.push({ item, q, title, address: String(item.address || "").trim() });
     }
     if (entries.length < 3) return [];
-    // 내장 팩에 있는 언어만 장소 카드를 만든다. 만든 팩 언어에 영어 문장을 섞지 않는다.
-    const t = PLACE_TEMPLATES[String(code || "").toLowerCase()];
+    // 내장 언어는 PLACE_TEMPLATES, AI가 만든 언어는 그 팩의 place 문장 — 같은 기준으로 만든다.
+    // 둘 다 없으면 만들지 않는다(다른 언어 문장을 섞지 않는다).
+    const t = PLACE_TEMPLATES[String(code || "").toLowerCase()] || madePack(code)?.place;
     if (!t) return [];
     const out = [];
     const seen = new Set();
@@ -635,6 +660,7 @@ globalThis.XO_PHRASES = (() => {
     parseMadePack,
     saveMadePack,
     has,
+    source,
     situationOrder,
     situationLabels: SITUATION_LABELS,
     labelOf,

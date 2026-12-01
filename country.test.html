@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>나라별 점검</title>
+<style>
+  body { margin: 24px; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.5; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.sum { color: #555; margin: 0 0 16px; }
+  ol { padding-left: 24px; }
+  li { margin: 6px 0; }
+  .pass { color: #1a7f37; }
+  .fail { color: #b42318; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>나라별 점검</h1>
+<p class="sum" id="sum">실행 중…</p>
+<ol id="list"></ol>
+<script src="trip-model.js"></script>
+<script src="phrases.js"></script>
+<script src="shared/country-cases.js"></script>
+<script>
+"use strict";
+
+// 나라별 자동 점검 — shared/country-cases.js 의 표를 웹 코드로 그대로 돌린다.
+// 통화·시간대는 destinationOf(place + title), 언어는 languageOf, 버튼 이름은 languageButtonLabel,
+// 회화 카드 방식은 XO_PHRASES.source. 한 케이스가 틀려도 멈추지 않고 모아서 보여 준다.
+const items = ["currency", "timezone", "language", "label", "phrase"];
+const results = XO_COUNTRY_CASES.cases.map(testCase => {
+  const place = testCase.place || "";
+  const title = testCase.title || "";
+  const trip = {
+    place,
+    title,
+    currency: testCase.currency || "",
+    languageCode: testCase.languageCode || "",
+  };
+  const expect = testCase.expect || {};
+  let actual;
+  try {
+    const destination = XO_MODEL.destinationOf(`${place} ${title}`) || {};
+    const language = XO_MODEL.languageOf(trip);
+    actual = {
+      currency: destination.currency || "",
+      timezone: destination.timezone || "",
+      language,
+      label: XO_MODEL.languageButtonLabel(trip),
+      phrase: XO_PHRASES.source(language),
+    };
+  } catch (error) {
+    return { name: testCase.name, wrong: ["오류: " + error.message] };
+  }
+  const wrong = items
+    .filter(item => actual[item] !== (expect[item] ?? ""))
+    .map(item => `${item} 기대 ${expect[item] ?? ""} / 실제 ${actual[item]}`);
+  return { name: testCase.name, wrong };
+});
+
+// ---- 화면에 결과 ----------------------------------------------------------
+const list = document.getElementById("list");
+results.forEach(result => {
+  const li = document.createElement("li");
+  const ok = result.wrong.length === 0;
+  li.className = ok ? "pass" : "fail";
+  li.textContent = ok
+    ? "PASS " + result.name
+    : result.name + ": " + result.wrong.join(" · ");
+  list.appendChild(li);
+});
+
+const passed = results.filter(result => result.wrong.length === 0).length;
+const total = results.length;
+const summary = document.getElementById("sum");
+summary.textContent = "통과 " + passed + " / 전체 " + total;
+summary.className = "sum " + (passed === total ? "pass" : "fail");
+document.title = (passed === total ? "PASS " : "FAIL ") + passed + "/" + total;
+console.log("[country.test] " + passed + "/" + total);
+</script>
+</body>
+</html>

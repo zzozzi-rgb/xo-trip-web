@@ -441,8 +441,10 @@ function updateTopbar(name, trip) {
   $("#topbar-title").textContent = (!trip || name === "explore") ? "XO TRIP" : trip.title;
   const pill = $("#language-pill");
   if (trip) {
-    pill.hidden = false;
-    $("#language-label").textContent = model.languageButtonLabel(trip);
+    // 한국 여행(source "none")은 보여 줄 회화 카드가 없으니 언어 버튼을 숨긴다.
+    const phraseSource = globalThis.XO_PHRASES?.source?.(model.languageOf(trip));
+    pill.hidden = phraseSource === "none";
+    if (phraseSource !== "none") $("#language-label").textContent = model.languageButtonLabel(trip);
   } else {
     pill.hidden = true;
   }
@@ -463,7 +465,7 @@ function phraseBuilding(code) {
 function ensurePhrasePack(trip, force = false) {
   if (!trip || !globalThis.XO_PHRASES || !globalThis.XO_AI_CALL) return null;
   const code = model.languageOf(trip);
-  if (!code || XO_PHRASES.of(code) || !phraseLoggedIn()) return null;
+  if (!code || XO_PHRASES.source?.(code) !== "generated" || XO_PHRASES.of(code) || !phraseLoggedIn()) return null;
   if (phraseBuilds.has(code)) return phraseBuilds.get(code);
   if (!force) {
     let failedAt = 0;
@@ -490,8 +492,9 @@ function ensurePhrasePack(trip, force = false) {
     if (waiting() && activeTrip() === trip) renderPhraseSheet(trip, pack);
   }, error => {
     if (!waiting() || activeTrip() !== trip) return;
-    phraseBuildError = error && error.code && error.code !== "pack"
-      ? XO_AI_CALL.message(error.code)
+    const errorCode = error && error.code;
+    phraseBuildError = (errorCode === "login" || errorCode === "not_allowed")
+      ? XO_AI_CALL.message(errorCode)
       : "회화 카드를 만들지 못했어요. 다시 시도해 주세요";
     renderTranslationSheet(trip);
   });
