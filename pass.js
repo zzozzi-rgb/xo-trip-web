@@ -175,7 +175,8 @@ function renderBpOverlay() {
   if (!root) return;
   if (!bpView || !bpView.list.length) { root.hidden = true; return; }
   const { t, pass } = bpView.list[bpView.index];
-  const barcode = t.code || pass.flightNo || t.title || "XO TRIP";
+  // 바코드는 장식이라 바우처를 붙였을 때만 보이고, 평소엔 예약번호를 크게 보여 준다.
+  const hasVoucher = (voucherCache[t.id] || []).length > 0;
   const seat = pass.seat || "미지정";
   root.innerHTML = `
     <div class="bp-full-top">
@@ -204,10 +205,10 @@ function renderBpOverlay() {
         <div><span>탑승</span><b>${escape(pass.passengers || "—")}</b></div>
       </div>
       <div class="perforated-rule" aria-hidden="true"><i class="perf-notch left"></i><i class="perf-line"></i><i class="perf-notch right"></i></div>
-      <div class="bp-full-barcode">
-        <div class="ticket-barcode">${barcodeBars(barcode)}</div>
-        <span class="bp-code">${escape(barcode.toUpperCase())}</span>
-      </div>
+      ${t.code || hasVoucher ? `<div class="bp-full-barcode">
+        ${hasVoucher ? `<div class="ticket-barcode">${barcodeBars(t.code || pass.flightNo || t.title)}</div>` : ""}
+        ${t.code ? `<span class="bp-code">${escape(t.code.toUpperCase())}</span>` : ""}
+      </div>` : ""}
     </div>
     <div class="bp-full-nav">
       <button type="button" class="vv-btn" data-action="bp-prev" aria-label="이전 탑승권" ${bpView.index === 0 ? "disabled" : ""}>${icon("chevron_left")}</button>
@@ -798,7 +799,6 @@ function miniField(label, value, copyValue) {
 }
 
 function boardingPassCard(t, pass) {
-  const barcode = t.code || pass.flightNo || t.title;
   return `<div class="pass-card boarding">
     <div class="bp-head">
       <div class="bp-head-main">
@@ -821,8 +821,8 @@ function boardingPassCard(t, pass) {
     </div>
     ${voucherStripHtml(t.id, t.title || "항공권")}
     <div class="bp-barcode">
-      <div class="ticket-barcode">${barcodeBars(barcode)}</div>
-      <span class="bp-code">${escape((barcode || "XO TRIP").toUpperCase())}</span>
+      <div class="ticket-barcode">${barcodeBars(t.code || pass.flightNo || t.title)}</div>
+      ${t.code ? `<span class="bp-code">${escape(t.code.toUpperCase())}</span>` : ""}
     </div>
   </div>`;
 }
@@ -837,8 +837,6 @@ function stayTicketCard(trip) {
     <div class="perforated-rule" aria-hidden="true"><i class="perf-notch left"></i><i class="perf-line"></i><i class="perf-notch right"></i></div>
     <div class="stay-body">
       <p>${escape(stay)}</p>
-      <div class="ticket-barcode">${barcodeBars(stay)}</div>
-      <span class="bp-code">숙소 · ${escape(stay.slice(0, 18).toUpperCase())}</span>
     </div>
   </div>`;
 }
@@ -1445,7 +1443,7 @@ document.addEventListener("click", async event => {
       const ownerId = viewerState.ownerId;
       const f = viewerState.files[viewerState.index];
       if (!f) break;
-      if (!window.confirm("바우처를 삭제할까요? 이 사진은 웹앱 안에서 지워집니다. 되돌리려면 다시 첨부해야 합니다.")) break;
+      if (!window.confirm("바우처를 삭제할까요? 이 사진은 웹앱 안에서 지워져요. 되돌리려면 다시 첨부해야 해요.")) break;
       try { await removeVoucher(f.id); } catch { break; }
       try { voucherCache[ownerId] = await voucherFiles(ownerId); } catch { voucherCache[ownerId] = []; }
       document.querySelectorAll("[data-voucher-owner]").forEach(node => {

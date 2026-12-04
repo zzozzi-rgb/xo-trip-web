@@ -352,7 +352,7 @@ globalThis.XO_MODEL = (() => {
       try {
         raw = JSON.parse(raw);
       } catch (error) {
-        throw new Error("여행 JSON을 읽지 못했습니다.");
+        throw new Error("여행 JSON을 읽지 못했어요.");
       }
     } else {
       rawText = JSON.stringify(raw);
@@ -361,12 +361,12 @@ globalThis.XO_MODEL = (() => {
       throw new Error("여행 JSON 형식이 아닙니다.");
     }
     if (raw.items != null && !Array.isArray(raw.items)) {
-      throw new Error("여행의 일정(items)이 올바르지 않습니다.");
+      throw new Error("여행의 일정(items)이 올바르지 않아요.");
     }
     const items = parseItems(raw.items);
     const title = text(raw.title);
     if (!title.trim() && items.length === 0) {
-      throw new Error("여행 제목과 일정이 모두 없습니다.");
+      throw new Error("여행 제목과 일정이 모두 없어요.");
     }
 
     const declaredCats = objects(raw.categories).map(j => {

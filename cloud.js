@@ -333,13 +333,13 @@ globalThis.XO_CLOUD = (() => {
       return { code: "email_exists", message: "이미 가입된 이메일입니다 · 로그인을 눌러 주세요" };
     }
     if (/password should be at least|at least 6 characters|password.*(length|short)/i.test(joined)) {
-      return { code: "weak_password", message: "비밀번호는 6자 이상이어야 합니다" };
+      return { code: "weak_password", message: "비밀번호는 6자 이상이어야 해요" };
     }
     if (err === "invalid_credentials" || /invalid (login )?credentials|wrong.*password|invalid_grant/i.test(joined)) {
-      return { code: "invalid_credentials", message: "이메일이나 비밀번호가 맞지 않습니다" };
+      return { code: "invalid_credentials", message: "이메일이나 비밀번호가 맞지 않아요" };
     }
     if (status === 400 || status === 422) return { code: status, message: "입력한 정보를 확인해 주세요" };
-    return { code: status, message: "문제가 생겼습니다. 잠시 후 다시 시도해 주세요." };
+    return { code: status, message: "문제가 생겼어요. 잠시 후 다시 시도해 주세요." };
   }
 
   async function authFetch(path, body) {
@@ -395,7 +395,7 @@ globalThis.XO_CLOUD = (() => {
     email = String(email || "").trim();
     password = String(password || "");
     if (!email || !password) throw { code: "invalid", message: "이메일과 비밀번호를 입력해 주세요" };
-    if (password.length < 6) throw { code: "weak_password", message: "비밀번호는 6자 이상이어야 합니다" };
+    if (password.length < 6) throw { code: "weak_password", message: "비밀번호는 6자 이상이어야 해요" };
     // 가입 확인 메일 링크로 돌아올 때만 해시 토큰을 받아들이도록 표시를 남긴다.
     try { localStorage.setItem(SIGNUP_PENDING_KEY, JSON.stringify({ email, at: Date.now() })); } catch {}
     let data;
@@ -656,7 +656,7 @@ globalThis.XO_CLOUD = (() => {
       data = await authFetch("/auth/v1/token?grant_type=pkce", { auth_code: code, code_verifier: pending.verifier });
     } catch (error) {
       clearPkce();
-      throw { code: (error && error.code) || 0, message: "로그인을 마치지 못했습니다. 잠시 후 다시 시도해 주세요." };
+      throw { code: (error && error.code) || 0, message: "로그인을 마치지 못했어요. 잠시 후 다시 시도해 주세요." };
     }
     clearPkce();
     const result = await setSessionFromAuth(data, "");
@@ -707,8 +707,8 @@ globalThis.XO_CLOUD = (() => {
     if (msg === "not_member") return { code: "not_member", message: "이 여행에 참여하고 있지 않아요" };
     if (msg === "not_signed_in") return { code: 401, message: "다시 로그인해 주세요" };
     if (status === 401) return { code: 401, message: "다시 로그인해 주세요" };
-    if (status === 403) return { code: 403, message: "권한이 없습니다" };
-    return { code: status, message: "문제가 생겼습니다. 잠시 후 다시 시도해 주세요." };
+    if (status === 403) return { code: 403, message: "권한이 없어요" };
+    return { code: status, message: "문제가 생겼어요. 잠시 후 다시 시도해 주세요." };
   }
 
   async function parseBody(res) {
@@ -788,7 +788,7 @@ globalThis.XO_CLOUD = (() => {
       body: { title, doc },
     });
     const row = arr(rows)[0];
-    if (!row || !row.id) throw { code: 0, message: "여행을 만들지 못했습니다." };
+    if (!row || !row.id) throw { code: 0, message: "여행을 만들지 못했어요." };
     return row;
   }
 
