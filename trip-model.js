@@ -1239,34 +1239,38 @@ globalThis.XO_MODEL = (() => {
     [dest("도쿄|오사카|교토|후쿠오카|삿포로|오키나와|나고야|요코하마|고베|^나라$|홋카이도|일본", "tokyo|osaka|kyoto|japan"), "JPY", "Asia/Tokyo", "ja"],
     [dest("방콕|치앙마이|푸켓|파타야|끄라비|태국", "bangkok|thailand|phuket"), "THB", "Asia/Bangkok", "th"],
     [dest("다낭|하노이|호치민|나트랑|푸꾸옥|베트남", "danang|hanoi|vietnam"), "VND", "Asia/Ho_Chi_Minh", "vi"],
-    [dest("타이베이|타이완|대만|가오슝", "taipei|taiwan"), "TWD", "Asia/Taipei", "zh"],
-    [dest("마카오", "macau"), "MOP", "Asia/Macau", "zh"],
-    [dest("홍콩", "hong ?kong"), "HKD", "Asia/Hong_Kong", "zh"],
+    [dest("타이베이|타이완|대만|가오슝", "taipei|taiwan"), "TWD", "Asia/Taipei", "zh-tw"],
+    [dest("마카오", "macau"), "MOP", "Asia/Macau", "zh-hk"],
+    [dest("홍콩", "hong ?kong"), "HKD", "Asia/Hong_Kong", "zh-hk"],
     [dest("상하이|베이징|칭다오|중국", "shanghai|beijing|china"), "CNY", "Asia/Shanghai", "zh"],
     [dest("싱가포르", "singapore"), "SGD", "Asia/Singapore", "en"],
     [dest("^세부$|마닐라|보라카이|보홀|필리핀", "cebu|manila|philippines"), "PHP", "Asia/Manila", "en"],
     [dest("쿠알라룸푸르|코타키나발루|말레이시아", "kuala lumpur|malaysia"), "MYR", "Asia/Kuala_Lumpur", "ms"],
-    [dest("발리", "bali"), "IDR", "Asia/Makassar", "id"],
+    [dest("발리|롬복", "bali"), "IDR", "Asia/Makassar", "id"],
     [dest("자카르타|인도네시아", "jakarta|indonesia"), "IDR", "Asia/Jakarta", "id"],
     [dest("(?:^|[^가-힣])(?:파리|니스)|프랑스", "paris|france"), "EUR", "Europe/Paris", "fr"],
     [dest("로마|밀라노|피렌체|베네치아|베니스|이탈리아", "rome|venice|portofino|italy"), "EUR", "Europe/Rome", "it"],
     [dest("바르셀로나|마드리드|스페인", "barcelona|madrid|spain"), "EUR", "Europe/Madrid", "es"],
     [dest("베를린|뮌헨|독일", "berlin|germany"), "EUR", "Europe/Berlin", "de"],
     [dest("리스본|포르투|포르투갈", "lisbon|porto|portugal"), "EUR", "Europe/Lisbon", "pt"],
+    [dest("브라질|상파울루|리우", "brazil|sao paulo|rio de janeiro"), "BRL", "America/Sao_Paulo", "pt-br"],
     [dest("프라하|체코", "prague|czech"), "CZK", "Europe/Prague", "cs"],
     [dest("이스탄불|튀르키예|터키", "istanbul|turkey"), "TRY", "Europe/Istanbul", "tr"],
     [dest("암스테르담|네덜란드", "amsterdam|netherlands"), "EUR", "Europe/Amsterdam", "nl"],
-    [dest("(?:^|[\\s,·])빈(?:$|[\\s,·])|비엔나|잘츠부르크|오스트리아", "vienna|austria"), "EUR", "Europe/Vienna", "de"],
     [dest("런던|영국", "london|england"), "GBP", "Europe/London", "en"],
+    [dest("제네바|로잔", "geneva|lausanne"), "CHF", "Europe/Zurich", "fr"],
     [dest("취리히|인터라켄|스위스", "zurich|switzerland"), "CHF", "Europe/Zurich", "de"],
     [dest("하와이|호놀룰루", "hawaii|honolulu"), "USD", "Pacific/Honolulu", "en"],
     [dest("괌|사이판", "guam|saipan"), "USD", "Pacific/Guam", "en"],
     [dest("뉴욕|보스턴|워싱턴", "new york"), "USD", "America/New_York", "en"],
     [dest("엘에이|로스앤젤레스|샌프란시스코|라스베이거스|시애틀", "los angeles|san francisco|las vegas"), "USD", "America/Los_Angeles", "en"],
     [dest("시드니|멜버른|호주", "sydney|melbourne|australia"), "AUD", "Australia/Sydney", "en"],
+    [dest("몬트리올|퀘벡", "montr[eé]al|qu[eé]bec"), "CAD", "America/Toronto", "fr"],
     [dest("토론토", "toronto"), "CAD", "America/Toronto", "en"],
     [dest("밴쿠버|캐나다", "vancouver|canada"), "CAD", "America/Vancouver", "en"],
     [dest("제주|서울|부산|강릉|경주|여수|한국", "korea|seoul"), "KRW", "Asia/Seoul", "ko"],
+    // '빈' 한 글자는 '빈티지' 같은 낱말에도 걸린다 — 다른 여행지가 먼저 걸리도록 맨 뒤에 둔다.
+    [dest("(?:^|[\\s,·])빈(?:$|[\\s,·])|비엔나|잘츠부르크|오스트리아", "vienna|austria"), "EUR", "Europe/Vienna", "de"],
   ];
 
   // 여행지(place)로 먼저 찾고, 못 찾을 때만 제목(title)을 본다 — "로마 세부 일정" 같은 제목 낱말에 속지 않게.
@@ -1282,15 +1286,16 @@ globalThis.XO_MODEL = (() => {
   // 통화만으로 한 나라 말이 확실한 것. EUR·USD·GBP·AUD·SGD·CHF·CAD 등은 짐작하지 않는다.
   const CURRENCY_LANGUAGE = {
     JPY: "ja", THB: "th", VND: "vi", KRW: "ko",
-    TWD: "zh", HKD: "zh", CNY: "zh", MOP: "zh",
+    TWD: "zh-tw", HKD: "zh-hk", CNY: "zh", MOP: "zh-hk",
   };
 
   function languageOf(trip) {
     if (!trip) return "";
     const declared = text(trip.languageCode).trim().toLowerCase();
-    if (declared) return declared;
-    const destination = destinationOf(trip.place, trip.title);
-    if (destination) return destination.languageCode;
+    const table = (destinationOf(trip.place, trip.title) || {}).languageCode || "";
+    // AI는 두 글자(zh·pt)만 적는다 — 표가 같은 말의 지역(zh-tw·pt-br)을 알면 그쪽을 쓴다.
+    if (declared) return table.startsWith(declared + "-") ? table : declared;
+    if (table) return table;
     return CURRENCY_LANGUAGE[text(trip.currency).trim().toUpperCase()] || "";
   }
 
@@ -1299,7 +1304,7 @@ globalThis.XO_MODEL = (() => {
   }
 
   function languageLabel(trip) {
-    switch (languageOf(trip)) {
+    switch (languageOf(trip).split("-")[0]) {
       case "ja": return "일본어";
       case "en": return "영어";
       case "fr": return "프랑스어";

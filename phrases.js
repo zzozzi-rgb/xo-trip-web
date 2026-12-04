@@ -355,7 +355,7 @@ globalThis.XO_PHRASES = (() => {
 
   // ---- 만든 팩 (서버 mode "phrases") ---------------------------------------
   // 저장: localStorage "xo-trip-phrase-pack-<code>" = 서버 답 JSON 원문. 같은 언어면 여행이
-  // 달라도 다시 쓴다. 규격 4장 검사를 통과하지 못한 답은 저장하지 않는다.
+  // 달라도 다시 쓴다(zh-tw·zh-hk·pt-br 은 code 가 달라 따로 저장된다). 규격 4장 검사를 통과하지 못한 답은 저장하지 않는다.
   const MADE_PACK_PREFIX = "xo-trip-phrase-pack-";
   const MADE_GROUP_KEYS = ["restaurant", "shop", "stay", "move", "basic", "emergency"];
   const MADE_GROUPS_MIN = 3;
@@ -363,6 +363,7 @@ globalThis.XO_PHRASES = (() => {
   const MADE_CARDS_PER_GROUP_MAX = 10;
 
   const packKey = code => String(code || "").trim().toLowerCase();
+  const primary = code => packKey(code).split(/[-_]/)[0];
   const cleanText = value => (typeof value === "string" ? value.trim() : "");
 
   // 서버 답(JSON 문자열 또는 객체)을 내장 팩과 같은 모양으로 바꾼다.
@@ -380,7 +381,8 @@ globalThis.XO_PHRASES = (() => {
       try { value = JSON.parse(json); } catch (error) { return null; }
     }
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-    if (packKey(value.languageCode) !== key) return null;
+    // 말(앞 토막)만 견준다 — zh 를 청했는데 zh-TW 로 답해도 받는다.
+    if (primary(value.languageCode) !== primary(key)) return null;
 
     const source = value.groups && typeof value.groups === "object" ? value.groups : {};
     const groups = {};

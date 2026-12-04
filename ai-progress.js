@@ -58,7 +58,8 @@ globalThis.XO_AI_CALL = (() => {
     const outer = opts.signal || null;
     const controller = new AbortController();
     let timedOut = false;
-    const limit = Number(opts.timeoutSec) > 0 ? Number(opts.timeoutSec) : timeoutOf(mode);
+    // 서버보다 15초 늦게 끊는다 — 같은 시각이면 서버 답(시간 초과 안내 포함)을 받기 전에 먼저 끊긴다.
+    const limit = Number(opts.timeoutSec) > 0 ? Number(opts.timeoutSec) : timeoutOf(mode) + 15;
     const timer = setTimeout(() => { timedOut = true; controller.abort(); }, limit * 1000);
     const abortOuter = () => controller.abort();
     const raise = (status, code) => { throw { status, code }; };

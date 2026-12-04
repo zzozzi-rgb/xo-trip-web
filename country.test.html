@@ -68,6 +68,7 @@ const results = XO_COUNTRY_CASES.cases.map(testCase => {
   const checks = [
     ["장소 문장 없는 옛 팩도 읽는다(place 는 null)", (() => { const p = XO_PHRASES.parseMadePack(oldPack, "es"); return !!p && p.place === null; })()],
     ["장소 문장 있는 팩은 place 를 읽는다", XO_PHRASES.parseMadePack(newPack, "es")?.place?.go?.text === "x"],
+    ["답의 지역(zh-TW)이 요청(zh)과 달라도 같은 말이면 받는다", !!XO_PHRASES.parseMadePack({ ...oldPack, languageCode: "zh-TW" }, "zh") && !!XO_PHRASES.parseMadePack({ ...oldPack, languageCode: "zh" }, "zh-tw") && !XO_PHRASES.parseMadePack({ ...oldPack, languageCode: "fr" }, "es")],
     ["새로 만든 팩은 장소 문장이 없으면 저장하지 않는다", XO_PHRASES.saveMadePack(oldPack, "zz-test") === null],
     ["연결 실패·멈춤·로그인 풀림은 실패로 적지 않는다", !blocks({ status: 0, code: "network" }) && !blocks({ status: 0, code: "cancelled" }) && !blocks({ status: 401, code: "login" })],
     ["서버 오류·시간 초과·규격 미달은 실패로 적는다", blocks({ status: 500, code: "" }) && blocks({ status: 403, code: "not_allowed" }) && blocks({ status: 0, code: "timeout" }) && blocks({ status: 0, code: "pack" })],

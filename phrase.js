@@ -309,13 +309,14 @@ function renderTranslationSheet(trip) {
   const code = model.languageOf(trip);
   const target = code || "en";
   const label = code ? model.languageLabel(trip) : "영어";
-  const canBuild = !!code && !(globalThis.XO_PHRASES && globalThis.XO_PHRASES.of(code));
+  // 한국어(none)는 만들 카드가 없다 — 버튼을 내면 눌러도 아무 일이 없다.
+  const canBuild = !!code && !!globalThis.XO_PHRASES && XO_PHRASES.source(code) === "generated" && !XO_PHRASES.of(code);
   const loggedIn = phraseLoggedIn();
   let build = "";
   const building = canBuild && typeof phraseBuilding === "function" && phraseBuilding(code);
   if (building) {
     build = `<div class="sheet-pad" data-phrase-wait>
-      <button type="button" class="button button--primary" disabled>${escape(label)} 회화 카드 만드는 중… (20초쯤)</button>
+      <button type="button" class="button button--primary" disabled>${escape(label)} 회화 카드 만드는 중… (1분쯤)</button>
     </div>`;
   } else if (canBuild && loggedIn) {
     build = `<div class="sheet-pad">
