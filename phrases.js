@@ -408,14 +408,14 @@ globalThis.XO_PHRASES = (() => {
     });
 
     if (Object.keys(groups).length < MADE_GROUPS_MIN || cardCount < MADE_CARDS_MIN) return null;
-    // 장소 카드 문장(go·checkin·booked) — 내장 언어와 같은 기준. 없으면 이 팩은 쓰지 않는다
-    // (예전에 장소 문장 없이 저장된 팩도 여기서 걸러져 다시 만들어진다).
+    // 장소 카드 문장(go·checkin·booked) — 내장 언어와 같은 기준. 셋 중 하나라도 없으면 place = null:
+    // 예전에 장소 문장 없이 저장된 팩도 인터넷 없이 계속 쓴다(장소 카드만 안 나온다).
     const placeSource = value.place && typeof value.place === "object" ? value.place : {};
-    const place = {};
+    let place = {};
     for (const kind of ["go", "checkin", "booked"]) {
       const entry = placeSource[kind];
       const textLine = entry && typeof entry === "object" ? cleanText(entry.text) : "";
-      if (!textLine) return null;
+      if (!textLine) { place = null; break; }
       place[kind] = { text: textLine, read: cleanText(entry.read) };
     }
     const label = cleanText(value.label) || cleanText(fallbackLabel) || key;
@@ -444,7 +444,8 @@ globalThis.XO_PHRASES = (() => {
     const key = packKey(code);
     if (!key) return null;
     const pack = parseMadePack(raw, key, fallbackLabel);
-    if (!pack) return null;
+    // 새로 만든 팩은 장소 문장까지 있어야 저장한다(저장돼 있던 옛 팩만 없이도 읽는다).
+    if (!pack || !pack.place) return null;
     const text = typeof raw === "string" ? raw : JSON.stringify(raw);
     try {
       localStorage.setItem(MADE_PACK_PREFIX + key, text);
@@ -452,6 +453,13 @@ globalThis.XO_PHRASES = (() => {
       return null;
     }
     return pack;
+  }
+
+  // 이 실패를 하루 쉬는 실패로 적을지. 서버가 거절했거나 답이 규격에 안 맞을 때만 —
+  // 연결 실패(network)·멈춤(cancelled)·로그인 풀림(login/401)은 다시 연결·로그인하면 바로 만들 수 있어야 한다.
+  function failureBlocksRetry(error) {
+    const code = error && error.code;
+    return !(code === "network" || code === "cancelled" || code === "login" || (error && error.status === 401));
   }
 
   // 내장 팩이 먼저, 없으면 저장해 둔 만든 팩.
@@ -654,6 +662,7 @@ globalThis.XO_PHRASES = (() => {
 
   return {
     tripPlaceCards,
+    failureBlocksRetry,
     packs,
     of,
     madePack,

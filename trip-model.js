@@ -482,12 +482,6 @@ globalThis.XO_MODEL = (() => {
       extra: {},
     };
 
-    // languageCode 가 비어 있으면 여행지 표로 채워 저장한다(규격 1장).
-    if (!trip.languageCode) {
-      const destination = destinationOf(`${trip.place} ${trip.title}`);
-      if (destination) trip.languageCode = destination.languageCode;
-    }
-
     // 모르는 키는 그대로 보존해 내보낼 때 다시 넣는다.
     const known = new Set([
       "id", "title", "place", "dateRange", "startDate", "endDate", "stay", "currency",
@@ -1236,46 +1230,53 @@ globalThis.XO_MODEL = (() => {
   // ---- Trip.kt 표시 도우미 -------------------------------------------------
 
   // 여행지 이름 → 통화·시간대·회화 언어. 앱 data/Destinations.kt 와 같은 표(하나만 둔다).
-  // 새 여행을 만들 때와, languageCode 가 빈 여행을 읽을 때 쓴다.
+  // 새 여행을 만들 때(통화·시간대)와 languageOf 가 쓴다. 짐작한 언어는 저장하지 않는다 — 표를 고치면 따라 바뀌게.
+  // 영문 이름은 낱말 전체만 — Portofino 의 porto, Chinatown 의 china 에 걸리지 않게.
+  const dest = (korean, latin) => new RegExp(`${korean}|(?:^|[^a-z])(?:${latin})(?![a-z])`, "i");
+  // 다른 낱말과 겹치는 이름은 좁게 건다: 나라(奈良)·세부는 그 말만 적었을 때("유럽 3개 나라"·"세부 일정"),
+  // 파리·니스는 앞에 한글이 없을 때(사파리·베니스·테니스).
   const DESTINATIONS = [
-    [/도쿄|오사카|교토|후쿠오카|삿포로|오키나와|나고야|요코하마|고베|나라|홋카이도|일본|tokyo|osaka|kyoto|japan/i, "JPY", "Asia/Tokyo", "ja"],
-    [/방콕|치앙마이|푸켓|파타야|끄라비|태국|bangkok|thailand|phuket/i, "THB", "Asia/Bangkok", "th"],
-    [/다낭|하노이|호치민|나트랑|푸꾸옥|베트남|danang|hanoi|vietnam/i, "VND", "Asia/Ho_Chi_Minh", "vi"],
-    [/타이베이|타이완|대만|가오슝|taipei|taiwan/i, "TWD", "Asia/Taipei", "zh"],
-    [/마카오|macau/i, "MOP", "Asia/Macau", "zh"],
-    [/홍콩|hong ?kong/i, "HKD", "Asia/Hong_Kong", "zh"],
-    [/상하이|베이징|칭다오|중국|shanghai|beijing|china/i, "CNY", "Asia/Shanghai", "zh"],
-    [/싱가포르|singapore/i, "SGD", "Asia/Singapore", "en"],
-    [/세부|마닐라|보라카이|보홀|필리핀|cebu|manila|philippines/i, "PHP", "Asia/Manila", "en"],
-    [/쿠알라룸푸르|코타키나발루|말레이시아|kuala lumpur|malaysia/i, "MYR", "Asia/Kuala_Lumpur", "ms"],
-    [/발리|bali/i, "IDR", "Asia/Makassar", "id"],
-    [/자카르타|인도네시아|jakarta|indonesia/i, "IDR", "Asia/Jakarta", "id"],
-    [/파리|니스|프랑스|paris|france/i, "EUR", "Europe/Paris", "fr"],
-    [/로마|밀라노|피렌체|베네치아|이탈리아|rome|italy/i, "EUR", "Europe/Rome", "it"],
-    [/바르셀로나|마드리드|스페인|barcelona|madrid|spain/i, "EUR", "Europe/Madrid", "es"],
-    [/베를린|뮌헨|독일|berlin|germany/i, "EUR", "Europe/Berlin", "de"],
-    [/리스본|포르투|포르투갈|lisbon|porto|portugal/i, "EUR", "Europe/Lisbon", "pt"],
-    [/프라하|체코|prague|czech/i, "CZK", "Europe/Prague", "cs"],
-    [/이스탄불|튀르키예|터키|istanbul|turkey/i, "TRY", "Europe/Istanbul", "tr"],
-    [/암스테르담|네덜란드|amsterdam|netherlands/i, "EUR", "Europe/Amsterdam", "nl"],
-    [/(?:^|[\s,·])빈(?:$|[\s,·])|비엔나|잘츠부르크|오스트리아|vienna|austria/i, "EUR", "Europe/Vienna", "de"],
-    [/런던|영국|london|england/i, "GBP", "Europe/London", "en"],
-    [/취리히|인터라켄|스위스|zurich|switzerland/i, "CHF", "Europe/Zurich", "de"],
-    [/하와이|호놀룰루|hawaii|honolulu/i, "USD", "Pacific/Honolulu", "en"],
-    [/괌|사이판|guam|saipan/i, "USD", "Pacific/Guam", "en"],
-    [/뉴욕|보스턴|워싱턴|new york/i, "USD", "America/New_York", "en"],
-    [/엘에이|로스앤젤레스|샌프란시스코|라스베이거스|시애틀|los angeles|san francisco|las vegas/i, "USD", "America/Los_Angeles", "en"],
-    [/시드니|멜버른|호주|sydney|melbourne|australia/i, "AUD", "Australia/Sydney", "en"],
-    [/토론토|toronto/i, "CAD", "America/Toronto", "en"],
-    [/밴쿠버|캐나다|vancouver|canada/i, "CAD", "America/Vancouver", "en"],
-    [/제주|서울|부산|강릉|경주|여수|한국|korea|seoul/i, "KRW", "Asia/Seoul", "ko"],
+    [dest("도쿄|오사카|교토|후쿠오카|삿포로|오키나와|나고야|요코하마|고베|^나라$|홋카이도|일본", "tokyo|osaka|kyoto|japan"), "JPY", "Asia/Tokyo", "ja"],
+    [dest("방콕|치앙마이|푸켓|파타야|끄라비|태국", "bangkok|thailand|phuket"), "THB", "Asia/Bangkok", "th"],
+    [dest("다낭|하노이|호치민|나트랑|푸꾸옥|베트남", "danang|hanoi|vietnam"), "VND", "Asia/Ho_Chi_Minh", "vi"],
+    [dest("타이베이|타이완|대만|가오슝", "taipei|taiwan"), "TWD", "Asia/Taipei", "zh"],
+    [dest("마카오", "macau"), "MOP", "Asia/Macau", "zh"],
+    [dest("홍콩", "hong ?kong"), "HKD", "Asia/Hong_Kong", "zh"],
+    [dest("상하이|베이징|칭다오|중국", "shanghai|beijing|china"), "CNY", "Asia/Shanghai", "zh"],
+    [dest("싱가포르", "singapore"), "SGD", "Asia/Singapore", "en"],
+    [dest("^세부$|마닐라|보라카이|보홀|필리핀", "cebu|manila|philippines"), "PHP", "Asia/Manila", "en"],
+    [dest("쿠알라룸푸르|코타키나발루|말레이시아", "kuala lumpur|malaysia"), "MYR", "Asia/Kuala_Lumpur", "ms"],
+    [dest("발리", "bali"), "IDR", "Asia/Makassar", "id"],
+    [dest("자카르타|인도네시아", "jakarta|indonesia"), "IDR", "Asia/Jakarta", "id"],
+    [dest("(?:^|[^가-힣])(?:파리|니스)|프랑스", "paris|france"), "EUR", "Europe/Paris", "fr"],
+    [dest("로마|밀라노|피렌체|베네치아|베니스|이탈리아", "rome|venice|portofino|italy"), "EUR", "Europe/Rome", "it"],
+    [dest("바르셀로나|마드리드|스페인", "barcelona|madrid|spain"), "EUR", "Europe/Madrid", "es"],
+    [dest("베를린|뮌헨|독일", "berlin|germany"), "EUR", "Europe/Berlin", "de"],
+    [dest("리스본|포르투|포르투갈", "lisbon|porto|portugal"), "EUR", "Europe/Lisbon", "pt"],
+    [dest("프라하|체코", "prague|czech"), "CZK", "Europe/Prague", "cs"],
+    [dest("이스탄불|튀르키예|터키", "istanbul|turkey"), "TRY", "Europe/Istanbul", "tr"],
+    [dest("암스테르담|네덜란드", "amsterdam|netherlands"), "EUR", "Europe/Amsterdam", "nl"],
+    [dest("(?:^|[\\s,·])빈(?:$|[\\s,·])|비엔나|잘츠부르크|오스트리아", "vienna|austria"), "EUR", "Europe/Vienna", "de"],
+    [dest("런던|영국", "london|england"), "GBP", "Europe/London", "en"],
+    [dest("취리히|인터라켄|스위스", "zurich|switzerland"), "CHF", "Europe/Zurich", "de"],
+    [dest("하와이|호놀룰루", "hawaii|honolulu"), "USD", "Pacific/Honolulu", "en"],
+    [dest("괌|사이판", "guam|saipan"), "USD", "Pacific/Guam", "en"],
+    [dest("뉴욕|보스턴|워싱턴", "new york"), "USD", "America/New_York", "en"],
+    [dest("엘에이|로스앤젤레스|샌프란시스코|라스베이거스|시애틀", "los angeles|san francisco|las vegas"), "USD", "America/Los_Angeles", "en"],
+    [dest("시드니|멜버른|호주", "sydney|melbourne|australia"), "AUD", "Australia/Sydney", "en"],
+    [dest("토론토", "toronto"), "CAD", "America/Toronto", "en"],
+    [dest("밴쿠버|캐나다", "vancouver|canada"), "CAD", "America/Vancouver", "en"],
+    [dest("제주|서울|부산|강릉|경주|여수|한국", "korea|seoul"), "KRW", "Asia/Seoul", "ko"],
   ];
 
-  function destinationOf(place) {
-    const p = text(place).trim();
-    if (!p) return null;
-    const hit = DESTINATIONS.find(([re]) => re.test(p));
-    return hit ? { currency: hit[1], timezone: hit[2], languageCode: hit[3] } : null;
+  // 여행지(place)로 먼저 찾고, 못 찾을 때만 제목(title)을 본다 — "로마 세부 일정" 같은 제목 낱말에 속지 않게.
+  function destinationOf(place, title) {
+    for (const value of [place, title]) {
+      const p = text(value).trim();
+      const hit = p && DESTINATIONS.find(([re]) => re.test(p));
+      if (hit) return { currency: hit[1], timezone: hit[2], languageCode: hit[3] };
+    }
+    return null;
   }
 
   // 통화만으로 한 나라 말이 확실한 것. EUR·USD·GBP·AUD·SGD·CHF·CAD 등은 짐작하지 않는다.
@@ -1288,7 +1289,7 @@ globalThis.XO_MODEL = (() => {
     if (!trip) return "";
     const declared = text(trip.languageCode).trim().toLowerCase();
     if (declared) return declared;
-    const destination = destinationOf(`${text(trip.place)} ${text(trip.title)}`);
+    const destination = destinationOf(trip.place, trip.title);
     if (destination) return destination.languageCode;
     return CURRENCY_LANGUAGE[text(trip.currency).trim().toUpperCase()] || "";
   }

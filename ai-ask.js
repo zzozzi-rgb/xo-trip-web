@@ -175,7 +175,7 @@ globalThis.XO_AI_ASK = (() => {
     const flow = {
       tripId: trip.id,
       place: String(trip.place || ""),
-      languageCode: String(trip.languageCode || ""),
+      languageCode: model.languageOf(trip),
       nowMs: Date.now(),
       baseItems: items,
       baseWishes: wishOf(trip),

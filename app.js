@@ -457,6 +457,8 @@ function updateTopbar(name, trip) {
 const phraseBuilds = new Map();
 const PHRASE_FAILED_KEY = "xo-trip-phrase-pack-failed-";
 const PHRASE_RETRY_MS = 24 * 60 * 60 * 1000;
+// localStorage 에 못 적을 때(용량 초과)도 이 창에서는 다시 부르지 않게 메모리에도 둔다.
+const phraseFailedAt = new Map();
 
 function phraseBuilding(code) {
   return phraseBuilds.has(String(code || "").toLowerCase());
@@ -470,6 +472,7 @@ function ensurePhrasePack(trip, force = false) {
   if (!force) {
     let failedAt = 0;
     try { failedAt = Number(localStorage.getItem(PHRASE_FAILED_KEY + code)) || 0; } catch (error) {}
+    failedAt = failedAt || phraseFailedAt.get(code) || 0;
     if (failedAt && Date.now() - failedAt < PHRASE_RETRY_MS) return null;
   }
   const label = model.languageLabel(trip);
@@ -478,10 +481,16 @@ function ensurePhrasePack(trip, force = false) {
     .then(raw => {
       const pack = XO_PHRASES.saveMadePack(raw, code, label);
       if (!pack) throw { status: 0, code: "pack" };
+      phraseFailedAt.delete(code);
       try { localStorage.removeItem(PHRASE_FAILED_KEY + code); } catch (error) {}
       return pack;
-    }, error => {
-      try { localStorage.setItem(PHRASE_FAILED_KEY + code, String(Date.now())); } catch (e) {}
+    })
+    // .then(ok, err) 로 두면 위에서 던진 "pack"(규격 미달·저장 실패)이 여기로 오지 않아 매번 서버를 다시 불렀다.
+    .catch(error => {
+      if (XO_PHRASES.failureBlocksRetry(error)) {
+        phraseFailedAt.set(code, Date.now());
+        try { localStorage.setItem(PHRASE_FAILED_KEY + code, String(Date.now())); } catch (e) {}
+      }
       throw error;
     })
     .finally(() => phraseBuilds.delete(code));
@@ -608,7 +617,6 @@ function openNewTrip() {
       <div class="fold-body editor-columns">
         <label>통화<input name="currency" maxlength="3" placeholder="예: JPY"></label>
         <label>시간대<input name="timezone" maxlength="40" placeholder="예: Asia/Tokyo"></label>
-        <input type="hidden" name="languageCode">
       </div>
     </details>
     <button class="button">여행 만들기</button></form>`);
@@ -632,7 +640,6 @@ function openNewTrip() {
     if (d) {
       form.currency.value = d.currency;
       form.timezone.value = d.timezone;
-      form.languageCode.value = d.languageCode;
       note.textContent = `통화 ${d.currency} · 시간대 ${d.timezone} 로 맞췄어요. 다르면 아래에서 고치세요.`;
     } else if (place.value.trim()) {
       note.textContent = "이 여행지는 자동으로 못 맞췄어요. 아래 '통화·시간대 직접 고르기'에서 넣어 주세요(비워도 만들 수 있어요).";
@@ -1695,7 +1702,6 @@ function handleSubmit(kind, form) {
       startDate, endDate,
       currency: v.get("currency").trim() || auto.currency || "",
       timezone: v.get("timezone").trim() || auto.timezone || "",
-      languageCode: (v.get("languageCode") || "").trim() || auto.languageCode || "",
     });
     // 인원은 1~20명으로 맞추고, 누구와는 고르지 않으면 빈 값으로 둔다.
     const rawSize = Number(v.get("partySize"));

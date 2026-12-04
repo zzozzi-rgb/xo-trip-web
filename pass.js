@@ -1057,7 +1057,7 @@ const PREP_EMERGENCY_FIELDS = [
 const PREP_MEMO_WARNING = "여권번호 등 민감정보는 적지 마세요.";
 
 function prepEmergencyRegion(trip) {
-  const language = String(trip.languageCode || trip.language || "").toLowerCase().split(/[-_]/)[0];
+  const language = model.languageOf(trip).split(/[-_]/)[0];
   const currency = tripCurrencyCode(trip);
   if (currency === "JPY" || (!currency && language === "ja")) return "japan";
   if (currency === "THB" || (!currency && language === "th")) return "thailand";

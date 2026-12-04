@@ -63,6 +63,15 @@ globalThis.XO_COUNTRY_CASES = /*BEGIN*/{
     {"name": "'빈티지'는 빈(오스트리아)이 아님", "place": "", "title": "빈티지 숍 투어", "expect": {"currency": "", "timezone": "", "language": "", "label": "현지어", "phrase": "translate"}},
     {"name": "도쿄 빈티지는 일본", "place": "도쿄", "title": "도쿄 빈티지 투어", "expect": {"currency": "JPY", "timezone": "Asia/Tokyo", "language": "ja", "label": "일본어", "phrase": "builtin"}},
     {"name": "Marbella 는 LA 가 아님", "place": "Marbella", "title": "Marbella", "expect": {"currency": "", "timezone": "", "language": "", "label": "현지어", "phrase": "translate"}},
+    {"name": "'3개 나라'는 나라(일본)가 아님", "place": "유럽", "title": "유럽 3개 나라", "currency": "EUR", "expect": {"currency": "", "timezone": "", "language": "", "label": "현지어", "phrase": "translate"}},
+    {"name": "나라만 적으면 일본 나라(奈良)", "place": "나라", "title": "나라 당일치기", "expect": {"currency": "JPY", "timezone": "Asia/Tokyo", "language": "ja", "label": "일본어", "phrase": "builtin"}},
+    {"name": "제목의 '세부 일정'은 세부(필리핀)가 아님", "place": "로마", "title": "로마 세부 일정", "expect": {"currency": "EUR", "timezone": "Europe/Rome", "language": "it", "label": "이탈리아어", "phrase": "generated"}},
+    {"name": "여행지를 모르면 제목으로", "place": "", "title": "도쿄 3박 4일", "expect": {"currency": "JPY", "timezone": "Asia/Tokyo", "language": "ja", "label": "일본어", "phrase": "builtin"}},
+    {"name": "베니스는 니스가 아님", "place": "베니스", "title": "베니스", "expect": {"currency": "EUR", "timezone": "Europe/Rome", "language": "it", "label": "이탈리아어", "phrase": "generated"}},
+    {"name": "사파리는 파리가 아님", "place": "사파리", "title": "케냐 사파리", "expect": {"currency": "", "timezone": "", "language": "", "label": "현지어", "phrase": "translate"}},
+    {"name": "테니스는 니스가 아님", "place": "", "title": "테니스 캠프", "expect": {"currency": "", "timezone": "", "language": "", "label": "현지어", "phrase": "translate"}},
+    {"name": "Portofino 는 Porto 가 아님", "place": "Portofino", "title": "Portofino", "expect": {"currency": "EUR", "timezone": "Europe/Rome", "language": "it", "label": "이탈리아어", "phrase": "generated"}},
+    {"name": "Chinatown 은 China 가 아님", "place": "Chinatown", "title": "Chinatown food tour", "expect": {"currency": "", "timezone": "", "language": "", "label": "현지어", "phrase": "translate"}},
     {"name": "아무것도 없음", "place": "", "title": "", "expect": {"currency": "", "timezone": "", "language": "", "label": "현지어", "phrase": "translate"}}
   ]
 }/*END*/;

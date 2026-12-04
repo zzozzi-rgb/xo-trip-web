@@ -25,7 +25,7 @@
 "use strict";
 
 // 나라별 자동 점검 — shared/country-cases.js 의 표를 웹 코드로 그대로 돌린다.
-// 통화·시간대는 destinationOf(place + title), 언어는 languageOf, 버튼 이름은 languageButtonLabel,
+// 통화·시간대는 destinationOf(place, title), 언어는 languageOf, 버튼 이름은 languageButtonLabel,
 // 회화 카드 방식은 XO_PHRASES.source. 한 케이스가 틀려도 멈추지 않고 모아서 보여 준다.
 const items = ["currency", "timezone", "language", "label", "phrase"];
 const results = XO_COUNTRY_CASES.cases.map(testCase => {
@@ -40,7 +40,7 @@ const results = XO_COUNTRY_CASES.cases.map(testCase => {
   const expect = testCase.expect || {};
   let actual;
   try {
-    const destination = XO_MODEL.destinationOf(`${place} ${title}`) || {};
+    const destination = XO_MODEL.destinationOf(place, title) || {};
     const language = XO_MODEL.languageOf(trip);
     actual = {
       currency: destination.currency || "",
@@ -57,6 +57,23 @@ const results = XO_COUNTRY_CASES.cases.map(testCase => {
     .map(item => `${item} 기대 ${expect[item] ?? ""} / 실제 ${actual[item]}`);
   return { name: testCase.name, wrong };
 });
+
+// ---- 만든 회화 팩: 옛 팩 읽기 · 실패 기록 규칙 (앱 GeneratedPhrasePacksTest 와 같은 기준) ----
+{
+  const cards = (n, tag) => Array.from({ length: n }, (_, i) => ({ line: tag + i, korean: "한국어" + i }));
+  const oldPack = { languageCode: "es", groups: { restaurant: cards(10, "r"), shop: cards(5, "s"), basic: cards(3, "b") } };
+  const line = { text: "x", read: "x" };
+  const newPack = { ...oldPack, place: { go: line, checkin: line, booked: line } };
+  const blocks = XO_PHRASES.failureBlocksRetry;
+  const checks = [
+    ["장소 문장 없는 옛 팩도 읽는다(place 는 null)", (() => { const p = XO_PHRASES.parseMadePack(oldPack, "es"); return !!p && p.place === null; })()],
+    ["장소 문장 있는 팩은 place 를 읽는다", XO_PHRASES.parseMadePack(newPack, "es")?.place?.go?.text === "x"],
+    ["새로 만든 팩은 장소 문장이 없으면 저장하지 않는다", XO_PHRASES.saveMadePack(oldPack, "zz-test") === null],
+    ["연결 실패·멈춤·로그인 풀림은 실패로 적지 않는다", !blocks({ status: 0, code: "network" }) && !blocks({ status: 0, code: "cancelled" }) && !blocks({ status: 401, code: "login" })],
+    ["서버 오류·시간 초과·규격 미달은 실패로 적는다", blocks({ status: 500, code: "" }) && blocks({ status: 403, code: "not_allowed" }) && blocks({ status: 0, code: "timeout" }) && blocks({ status: 0, code: "pack" })],
+  ];
+  checks.forEach(([name, ok]) => results.push({ name, wrong: ok ? [] : ["틀림"] }));
+}
 
 // ---- 화면에 결과 ----------------------------------------------------------
 const list = document.getElementById("list");
