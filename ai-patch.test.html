@@ -590,7 +590,7 @@ check("31. staleRouteIds — 옛 순서 기준 출발지 문구만", assert => {
     { id: "r2", day: 1, time: "19:00", title: "피트인 쇼핑", route: "호텔에서 약 3분" },
     { id: "r3", day: 1, time: "21:00", title: "쇼핑: 돈키호테 가부키초점", route: "피트인에서 약 10분" },
     { id: "r4", day: 1, time: "22:00", title: "라멘", route: "아무데서", status: "취소" },
-    { id: "r5", day: 1, time: "22:55", title: "신주쿠 골든가이", route: "호텔에서 약 5~10분, 22:50 출발" },
+    { id: "r5", day: 1, time: "22:55", title: "신주쿠 골든가이", route: "🚶 호텔에서 약 5~10분, 22:50 출발" },
     { id: "r6", day: 1, time: "23:47", title: "가부키초 타워", route: "골든가이에서 약 7분" },
   ];
   const found = globalThis.XO_MODEL.staleRouteIds(list, 1);

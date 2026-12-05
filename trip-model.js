@@ -281,7 +281,7 @@ globalThis.XO_MODEL = (() => {
       if (!item || Number(item.day) !== targetDay) continue;
       if (item.status === "취소") continue;
       if (previous) {
-        const match = String(item.route || "").trim().match(/^([^\s,(]{1,20})에서(?=\s|,|$)/);
+        const match = String(item.route || "").trim().match(/^[^\p{L}\p{N}]*([^\s,(]{1,20})에서(?=\s|,|$)/u); // 앞의 🚶 같은 그림 글자는 건너뛴다
         if (match) {
           const token = match[1];
           const prevText = [previous.title, previous.mapQuery, previous.nameLocal, previous.address]
