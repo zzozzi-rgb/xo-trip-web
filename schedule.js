@@ -8,6 +8,7 @@ let spotsQuery = "";
 let spotsFilterIndex = 0;
 let spotsNearby = false;
 let snackTimer = null;
+let dragPress = null;
 const timeOrderPromptDays = new Set();
 
 // ---- 카드 상태 메뉴 (_status-spec.md) --------------------------------------
@@ -1442,7 +1443,120 @@ function toggleDone(id) {
   render();
 }
 
+// ---- 길게 눌러 순서 바꾸기 ---------------------------------------------------
+// render() 마다 카드 DOM 이 새로 그려지므로 document 위임으로 pointer 이벤트를 받는다.
+
+function startDragPress() {
+  const d = dragPress;
+  if (!d || d.active) return;
+  d.active = true;
+  d.li.classList.add("dragging");
+  d.li.style.transform = "translateY(0px)";
+  try { d.li.setPointerCapture(d.pointerId); } catch {}
+  navigator.vibrate?.(20);
+}
+
+function cancelDragPress() {
+  if (!dragPress) return;
+  clearTimeout(dragPress.timer);
+  dragPress = null;
+}
+
+// 끈 직후 따라오는 click 한 번만 삼킨다(카드 열기·완료 체크 방지).
+function blockNextClick() {
+  const swallow = event => {
+    if (!event.target.closest?.(".timeline")) return; // 일정 밖 버튼(되돌리기·날짜 탭)은 막지 않는다.
+    event.preventDefault(); event.stopPropagation();
+  };
+  document.addEventListener("click", swallow, { capture: true, once: true });
+  setTimeout(() => document.removeEventListener("click", swallow, true), 350);
+}
+
+function finishDrag(commit) {
+  const d = dragPress;
+  if (!d) return;
+  clearTimeout(d.timer);
+  dragPress = null;
+  d.li.classList.remove("dragging");
+  d.li.style.transform = "";
+  if (!commit) return;
+  blockNextClick();
+  if (d.to === d.from) return;
+  const trip = activeTrip();
+  // 끄는 사이 화면이 다시 그려졌거나 여행·날짜가 바뀌었으면 시작 때 index 가 틀릴 수 있어 버린다.
+  if (!trip || !d.li.isConnected || trip.id !== d.tripId || day !== d.day) return;
+  const tripId = trip.id, dragDay = day;
+  const previous = itemsOf(trip).filter(i => i.day === dragDay).map(i => i.id);
+  setItems(trip, model.reorder(itemsOf(trip), dragDay, d.from, d.to));
+  timeOrderPromptDays.add(`${tripId}:${dragDay}`);
+  render();
+  showUndoSnackbar("순서 바꿨어요", "되돌리기", () => {
+    const current = activeTrip();
+    if (!current || current.id !== tripId) return;
+    // 그날 순서만 되돌린다 — 그 사이 추가·삭제·시간·다른 날 편집은 그대로.
+    const rank = new Map(previous.map((id, i) => [id, i]));
+    const all = itemsOf(current);
+    const dayItems = all.filter(i => i.day === dragDay)
+      .sort((a, b) => (rank.get(a.id) ?? previous.length) - (rank.get(b.id) ?? previous.length));
+    let k = 0;
+    setItems(current, all.map(i => i.day === dragDay ? dayItems[k++] : i));
+    render();
+    toast("이전 순서로 되돌렸어요");
+  }, 10000);
+}
+
 // ---- 이벤트 (새 동작) ------------------------------------------------------
+
+document.addEventListener("pointerdown", event => {
+  if (editing || event.button > 0 || !event.isPrimary || dragPress) return;
+  const li = event.target.closest(".timeline li");
+  if (!li) return;
+  const lis = Array.from(li.parentNode.children);
+  dragPress = {
+    li, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY,
+    tripId: activeTrip()?.id, day,
+    from: lis.indexOf(li), to: lis.indexOf(li), active: false, dy: 0,
+    centers: lis.map(el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; }),
+    timer: setTimeout(startDragPress, 450),
+  };
+});
+
+document.addEventListener("pointermove", event => {
+  const d = dragPress;
+  if (!d || event.pointerId !== d.pointerId) return;
+  if (!d.active) {
+    // 누른 뒤 450ms 안에 8px 넘게 움직이면 스크롤로 보고 길게 누르기를 포기한다.
+    if (Math.hypot(event.clientX - d.startX, event.clientY - d.startY) > 8) cancelDragPress();
+    return;
+  }
+  d.dy = event.clientY - d.startY;
+  d.li.style.transform = `translateY(${d.dy}px)`;
+  const center = d.centers[d.from] + d.dy;
+  let to = 0;
+  d.centers.forEach((c, i) => { if (i !== d.from && c < center) to++; });
+  d.to = to;
+});
+
+document.addEventListener("pointerup", event => {
+  if (!dragPress || event.pointerId !== dragPress.pointerId) return;
+  if (dragPress.active) finishDrag(true);
+  else cancelDragPress();
+});
+
+document.addEventListener("pointercancel", event => {
+  if (!dragPress || event.pointerId !== dragPress.pointerId) return;
+  if (dragPress.active) finishDrag(false);
+  else cancelDragPress();
+});
+
+// 끄는 동안만 페이지 스크롤을 막는다.
+document.addEventListener("touchmove", event => {
+  if (dragPress?.active) event.preventDefault();
+}, { passive: false });
+
+document.addEventListener("contextmenu", event => {
+  if (dragPress?.active) event.preventDefault();
+});
 
 document.addEventListener("click", event => {
   const btn = event.target.closest("[data-action]");

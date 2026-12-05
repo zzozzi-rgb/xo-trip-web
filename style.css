@@ -1176,6 +1176,11 @@ body:has(dialog[open]) .toast.show { transform: translateX(-50%) translateY(0); 
 .stop-edit { display: flex; align-items: center; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
 .stop-edit .text-button { min-height: 34px; padding: 4px 8px; font-size: 12px; }
 .timeline li.next .stop { box-shadow: 0 0 0 2px color-mix(in srgb, var(--on-surface) 16%, transparent), var(--shadow-2); }
+.timeline li.dragging { z-index: 6; cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.timeline li.dragging .stop {
+  transform: scale(1.02);
+  box-shadow: 0 16px 32px rgba(0, 0, 0, .22), var(--shadow-2);
+}
 
 /* detail sheet */
 .sheet-pad { padding: 4px 22px 0; }
