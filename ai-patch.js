@@ -649,5 +649,23 @@ globalThis.XO_AI_PATCH = (() => {
     return lines.join("\n");
   }
 
-  return { prompt, promptData, isPatch, apply, flaggedCount };
+  // AI 답에서 그날 기존 일정의 route 만 골라낸다(다른 필드·추가·삭제는 버린다). 읽지 못하면 null.
+  function routeChanges(raw, trip, items, day) {
+    const result = apply(raw, trip, items, [], 0);
+    if (!result) return null;
+    const byId = new Map(result.items
+      .filter(item => item && typeof item === "object")
+      .map(item => [item.id, item]));
+    const changes = new Map();
+    arr(items).forEach(item => {
+      if (!item || typeof item !== "object" || Number(item.day) !== Number(day)) return;
+      const next = byId.get(item.id);
+      if (!next) return;
+      const route = typeof next.route === "string" ? next.route.trim() : "";
+      if (route && route !== String(item.route || "").trim()) changes.set(item.id, route);
+    });
+    return changes;
+  }
+
+  return { prompt, promptData, isPatch, apply, flaggedCount, routeChanges };
 })();

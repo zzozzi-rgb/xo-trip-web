@@ -559,6 +559,30 @@ check("29. daySegments — 카드 순서·취소 제외", assert => {
   assert(!result.stops.some(stop => stop.label === "취소한 곳"), "취소한 일정은 뺌");
 });
 
+// 30. routeChanges — 그날 바뀐 route 만 골라 Map 으로, 나머지 필드·다른 날은 버림
+check("30. routeChanges — 그날 route 만 고름", assert => {
+  const items = [
+    { id: "a", day: 1, time: "22:10", route: "호텔에서 5분", title: "골든가이" },
+    { id: "b", day: 1, time: "22:55", route: "역에서 3분", title: "쇼핑" },
+    { id: "c", day: 2, time: "10:00", route: "x", title: "점심" },
+  ];
+  const answer = patch({
+    xo: "patch/1",
+    update: [
+      { id: "a", route: "돈키호테에서 도보 10분", time: "23:00", title: "바뀐 제목" },
+      { id: "b", route: "역에서 3분" },
+      { id: "c", route: "y" },
+    ],
+    remove: [],
+    add: [],
+  });
+  const changes = XO_AI_PATCH.routeChanges(answer, trip, items, 1);
+  assert(changes instanceof Map, "Map 으로 돌려줌");
+  assert(changes.size === 1, "그날 바뀐 route 1건 (실제 " + changes.size + ")");
+  assert(changes.get("a") === "돈키호테에서 도보 10분", "a 의 새 route");
+  assert(XO_AI_PATCH.routeChanges("쓰레기", trip, items, 1) === null, "읽지 못하면 null");
+});
+
 // ---- 공통 예제(shared/test-cases.js) — 웹·앱이 같은 입력·같은 기대값 ----------
 const shared = globalThis.XO_TEST_CASES;
 shared.cases.forEach(testCase => {

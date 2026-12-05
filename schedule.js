@@ -11,6 +11,8 @@ let snackTimer = null;
 let dragPress = null;
 const timeOrderDismissed = new Set();
 let routeFixKey = null;
+let routeFixBusyKey = null;
+let routeFixToken = 0;
 
 // ---- 카드 상태 메뉴 (_status-spec.md) --------------------------------------
 const STATUS_PRESETS = [
@@ -453,6 +455,9 @@ function timeOrderPrompt(trip, dayIndex, items) {
         <button type="button" class="text-button" data-action="time-order-dismiss">닫기</button>
       </div>
     </div>`;
+  }
+  if (routeFixBusyKey === key) {
+    return `<div class="time-order-prompt"><p class="meta" role="status">출발지 문구를 지금 순서에 맞추는 중이에요</p></div>`;
   }
   if (routeFixKey === key) {
     return `<div class="time-order-prompt">
@@ -1447,6 +1452,7 @@ function moveItem(id, dir) {
   setItems(trip, model.reorder(items, day, from, to));
   timeOrderDismissed.delete(`${trip.id}:${day}`);
   render();
+  autoRouteFix(trip.id, day);
 }
 function toggleDone(id) {
   toggleItemDoneState(id);
@@ -1495,8 +1501,52 @@ function restoreDayOrder(tripId, dayIndex, previousIds) {
   let k = 0;
   setItems(current, all.map(i => i.day === dayIndex ? dayItems[k++] : i));
   routeFixKey = null;
+  routeFixToken++;
+  routeFixBusyKey = null;
   render();
   toast("이전 순서로 되돌렸어요");
+}
+
+// 순서가 바뀐 날의 출발지·이동 문구(route)만 AI 가 다시 쓰게 하고 그것만 적용한다.
+// 로그인 안 됨·오프라인·실패·그 사이 순서가 또 바뀜 → 손으로 누르는 안내(routeFixKey)로 돌아간다.
+async function autoRouteFix(tripId, dayIndex) {
+  const key = `${tripId}:${dayIndex}`;
+  // shortcut: 요청은 한 번에 한 날만 — 3초 안에 다른 날을 옮기면 앞 날은 안내 없이 건너뛴다. 불편하면 날별 토큰으로.
+  const token = ++routeFixToken;
+  if (!(globalThis.XO_CLOUD && XO_CLOUD.session()) || !navigator.onLine) { routeFixBusyKey = null; routeFixKey = key; render(); return; }
+  routeFixKey = null; routeFixBusyKey = key; render();
+  const snapshot = list => list.filter(i => i.day === dayIndex).map(i => i.id + "@" + i.time + "@" + (i.route || "")).join(); // 기다리는 사이 손으로 고친 문구도 덮어쓰지 않게 route 까지 본다
+  let fallback = false;
+  try {
+    await new Promise(resolve => setTimeout(resolve, 3000)); // 잇따라 옮기면 마지막 것만 보낸다
+    if (token !== routeFixToken) return;
+    const trip = activeTrip();
+    if (!trip || trip.id !== tripId) return;
+    const sent = snapshot(itemsOf(trip));
+    const answer = await XO_AI_CALL.call("patch", XO_AI_PATCH.promptData(trip, itemsOf(trip), [], dayIndex), ROUTE_FIX_AI_REQUEST);
+    if (token !== routeFixToken) return;
+    const current = activeTrip();
+    if (!current || current.id !== tripId) return;
+    if (snapshot(itemsOf(current)) !== sent) { fallback = true; return; }
+    const changes = XO_AI_PATCH.routeChanges(answer, current, itemsOf(current), dayIndex);
+    if (!changes) { fallback = true; return; }
+    if (!changes.size) return;
+    const before = new Map(itemsOf(current).filter(i => changes.has(i.id)).map(i => [i.id, String(i.route || "")]));
+    setItems(current, itemsOf(current).map(i => changes.has(i.id) ? { ...i, route: changes.get(i.id) } : i));
+    render();
+    showUndoSnackbar(`출발지 문구 ${changes.size}곳을 맞췄어요`, "되돌리기", () => {
+      const now = activeTrip();
+      if (!now || now.id !== tripId) return;
+      // AI 가 쓴 문구 그대로인 것만 되돌린다 — 그 뒤 손으로 고친 문구는 둔다.
+      setItems(now, itemsOf(now).map(i => before.has(i.id) && i.route === changes.get(i.id) ? { ...i, route: before.get(i.id) } : i));
+      render();
+      toast("출발지 문구를 되돌렸어요");
+    }, 10000);
+  } catch (error) {
+    fallback = token === routeFixToken;
+  } finally {
+    if (token === routeFixToken) { routeFixBusyKey = null; if (fallback) routeFixKey = key; render(); }
+  }
 }
 
 function finishDrag(commit) {
@@ -1518,6 +1568,7 @@ function finishDrag(commit) {
   timeOrderDismissed.delete(`${tripId}:${dragDay}`);
   render();
   showUndoSnackbar("순서 바꿨어요", "되돌리기", () => restoreDayOrder(tripId, dragDay, previous), 10000);
+  autoRouteFix(tripId, dragDay);
 }
 
 // ---- 이벤트 (새 동작) ------------------------------------------------------
@@ -1623,9 +1674,9 @@ document.addEventListener("click", event => {
       const tripId = trip.id, sortDay = day;
       const previous = itemsOf(trip).filter(i => i.day === sortDay).map(i => i.id);
       setItems(trip, model.sortDayByTime(itemsOf(trip), sortDay));
-      routeFixKey = `${tripId}:${sortDay}`;
       render();
       showUndoSnackbar("순서 바꿨어요", "되돌리기", () => restoreDayOrder(tripId, sortDay, previous), 10000);
+      autoRouteFix(tripId, sortDay);
       break;
     }
     case "route-fix-ai":

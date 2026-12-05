@@ -1737,10 +1737,17 @@ function handleSubmit(kind, form) {
       lat: existing?.lat ?? null, lon: existing?.lon ?? null,
       togetherMates: existing?.togetherMates || [],
     };
-    setItems(trip, existing ? model.updateItem(items, item) : model.addItem(items, item));
+    const saved = existing ? model.updateItem(items, item) : model.addItem(items, item);
+    // 새 일정이거나 시간·날이 바뀌면 그날 카드를 시간순으로 다시 놓는다.
+    const retimed = !existing || existing.time !== item.time || existing.day !== targetDay;
+    const sorted = retimed ? model.sortDayByTime(saved, targetDay) : saved;
+    setItems(trip, sorted);
+    const orderChanged = retimed && existing &&
+      saved.filter(i => i.day === targetDay).map(i => i.id).join() !== sorted.filter(i => i.day === targetDay).map(i => i.id).join();
     day = targetDay;
     editing = false;
     closeDialog(); render();
+    if (orderChanged && typeof autoRouteFix === "function") autoRouteFix(trip.id, targetDay);
     toast(existing ? "저장했어요" : "일정을 추가했어요");
     return;
   }
