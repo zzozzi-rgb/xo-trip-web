@@ -526,6 +526,39 @@ check("27. buildPrintHtml — 제목·일차 제목·일정·이스케이프·�
   assert(html.includes("숙소 · 신주쿠 호텔") && html.includes("도쿄 · 12/8~12/10"), "장소·기간·숙소");
 });
 
+// 28. sortDayByTime — 그날만 시간순, '-' 제자리, 새벽은 뒤
+check("28. sortDayByTime — 그날만 시간순, '-' 제자리, 새벽은 뒤", assert => {
+  const list = [
+    { id: "a", day: 1, time: "22:55", title: "골든가이" },
+    { id: "x1", day: 2, time: "09:00", title: "둘째 날" },
+    { id: "b", day: 1, time: "22:10", title: "돈키호테" },
+    { id: "c", day: 1, time: "-", title: "아무때나" },
+    { id: "d", day: 1, time: "23:47", title: "가부키초 타워" },
+    { id: "e", day: 1, time: "00:30", title: "심야" },
+  ];
+  assert(globalThis.XO_MODEL.dayOutOfTimeOrder(list, 1), "정리 전에는 시간과 어긋남");
+  const sorted = globalThis.XO_MODEL.sortDayByTime(list, 1);
+  const day1 = sorted.filter(i => i.day === 1).map(i => i.title).join(",");
+  assert(day1 === "돈키호테,골든가이,아무때나,가부키초 타워,심야", "1일차 순서: " + day1);
+  assert(sorted[1].id === "x1", "2일차 카드는 같은 자리");
+  assert(list[0].id === "a" && list[2].id === "b" && list[5].id === "e", "원본 배열은 그대로");
+  assert(!globalThis.XO_MODEL.dayOutOfTimeOrder(sorted, 1), "정리 후에는 시간순");
+});
+
+// 29. daySegments — 카드 순서·취소 제외
+check("29. daySegments — 카드 순서·취소 제외", assert => {
+  const list = [
+    { id: "s1", day: 1, time: "22:55", title: "골든가이", mapQuery: "골든가이" },
+    { id: "s2", day: 1, time: "22:10", title: "돈키호테", mapQuery: "돈키호테" },
+    { id: "s3", day: 1, time: "23:47", title: "가부키초 타워", mapQuery: "가부키초 타워" },
+    { id: "s4", day: 1, time: "21:00", title: "취소한 곳", mapQuery: "취소한 곳", status: "취소" },
+  ];
+  const result = globalThis.XO_MODEL.daySegments(list, 1);
+  const labels = result.stops.map(stop => stop.label).join(",");
+  assert(labels === "골든가이,돈키호테,가부키초 타워", "카드 순서: " + labels);
+  assert(!result.stops.some(stop => stop.label === "취소한 곳"), "취소한 일정은 뺌");
+});
+
 // ---- 공통 예제(shared/test-cases.js) — 웹·앱이 같은 입력·같은 기대값 ----------
 const shared = globalThis.XO_TEST_CASES;
 shared.cases.forEach(testCase => {

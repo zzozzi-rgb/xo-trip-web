@@ -9,7 +9,8 @@ let spotsFilterIndex = 0;
 let spotsNearby = false;
 let snackTimer = null;
 let dragPress = null;
-const timeOrderPromptDays = new Set();
+const timeOrderDismissed = new Set();
+let routeFixKey = null;
 
 // ---- 카드 상태 메뉴 (_status-spec.md) --------------------------------------
 const STATUS_PRESETS = [
@@ -443,23 +444,25 @@ function clearItemFlag(id) {
 
 function timeOrderPrompt(trip, dayIndex, items) {
   const key = `${trip.id}:${dayIndex}`;
-  if (!editing || !timeOrderPromptDays.has(key)) return "";
-  let previous = -Infinity;
-  for (const item of items) {
-    const minutes = model.itemMinutes(item);
-    if (minutes == null) continue;
-    if (minutes < previous) {
-      return `<div class="time-order-prompt">
-        <p class="meta" role="status">시간 순서가 바뀌었어요. 시간을 다시 정리할까요?</p>
-        <div class="time-order-actions">
-          <button type="button" class="button small" data-action="recalc-day">시간 정리</button>
-          <button type="button" class="text-button" data-action="time-order-dismiss">닫기</button>
-        </div>
-      </div>`;
-    }
-    previous = minutes;
+  if (model.dayOutOfTimeOrder(items, dayIndex) && !timeOrderDismissed.has(key)) {
+    return `<div class="time-order-prompt">
+      <p class="meta" role="status">카드 순서가 시간과 달라요</p>
+      <div class="time-order-actions">
+        <button type="button" class="button small" data-action="time-order-sort">시간순으로 놓기</button>
+        <button type="button" class="text-button" data-action="recalc-day">시간 정리</button>
+        <button type="button" class="text-button" data-action="time-order-dismiss">닫기</button>
+      </div>
+    </div>`;
   }
-  timeOrderPromptDays.delete(key);
+  if (routeFixKey === key) {
+    return `<div class="time-order-prompt">
+      <p class="meta" role="status">출발지·이동 문구는 옛 순서 기준일 수 있어요</p>
+      <div class="time-order-actions">
+        <button type="button" class="button small" data-action="route-fix-ai">AI에게 요청</button>
+        <button type="button" class="text-button" data-action="route-fix-dismiss">닫기</button>
+      </div>
+    </div>`;
+  }
   return "";
 }
 
@@ -1173,6 +1176,7 @@ function openMatesLocate() {
 
 // AI에게 시간 정리를 더 정확히 맡길 때의 요청 — 카드 순서는 그대로, 시작 시각만 다시.
 const RECALC_AI_REQUEST = "이 날 카드 순서는 그대로 두고, 실제 이동 시간과 영업시간을 확인해 시작 시각을 다시 정리해 줘. 고정 시간 일정은 그대로, 점심은 11~14시·저녁은 17~21시 안에 두고, 맞출 수 없으면 무엇이 안 맞는지 memo 에 적어 줘.";
+const ROUTE_FIX_AI_REQUEST = "이 날 카드 순서와 시간은 그대로 두고, 지금 순서에 맞게 각 일정의 route(어디서 출발하는지·이동 방법·걸리는 시간)만 다시 써 줘.";
 
 function openRecalcPreview() {
   const trip = activeTrip();
@@ -1223,7 +1227,6 @@ function applyRecalcPreview() {
   if (!trip) return;
   const previous = itemsOf(trip).filter(item => item.day === day).map(item => ({ id: item.id, time: item.time }));
   setItems(trip, model.recalculate(itemsOf(trip), day));
-  timeOrderPromptDays.delete(`${trip.id}:${day}`);
   closeSheet();
   render();
   showUndoSnackbar("시간을 정리했어요", "되돌리기", () => {
@@ -1442,7 +1445,7 @@ function moveItem(id, dir) {
   const to = from + dir;
   if (from < 0 || to < 0 || to >= dayItems.length) return;
   setItems(trip, model.reorder(items, day, from, to));
-  timeOrderPromptDays.add(`${trip.id}:${day}`);
+  timeOrderDismissed.delete(`${trip.id}:${day}`);
   render();
 }
 function toggleDone(id) {
@@ -1480,6 +1483,22 @@ function blockNextClick() {
   setTimeout(() => document.removeEventListener("click", swallow, true), 350);
 }
 
+// 방금 놓기 전 그날 순서(previousIds)로 그날 카드만 되돌린다.
+// 추가·삭제·시간·다른 날 편집은 그대로. 되돌리면 경로 문구 제안도 닫는다.
+function restoreDayOrder(tripId, dayIndex, previousIds) {
+  const current = activeTrip();
+  if (!current || current.id !== tripId) return;
+  const rank = new Map(previousIds.map((id, i) => [id, i]));
+  const all = itemsOf(current);
+  const dayItems = all.filter(i => i.day === dayIndex)
+    .sort((a, b) => (rank.get(a.id) ?? previousIds.length) - (rank.get(b.id) ?? previousIds.length));
+  let k = 0;
+  setItems(current, all.map(i => i.day === dayIndex ? dayItems[k++] : i));
+  routeFixKey = null;
+  render();
+  toast("이전 순서로 되돌렸어요");
+}
+
 function finishDrag(commit) {
   const d = dragPress;
   if (!d) return;
@@ -1496,21 +1515,9 @@ function finishDrag(commit) {
   const tripId = trip.id, dragDay = day;
   const previous = itemsOf(trip).filter(i => i.day === dragDay).map(i => i.id);
   setItems(trip, model.reorder(itemsOf(trip), dragDay, d.from, d.to));
-  timeOrderPromptDays.add(`${tripId}:${dragDay}`);
+  timeOrderDismissed.delete(`${tripId}:${dragDay}`);
   render();
-  showUndoSnackbar("순서 바꿨어요", "되돌리기", () => {
-    const current = activeTrip();
-    if (!current || current.id !== tripId) return;
-    // 그날 순서만 되돌린다 — 그 사이 추가·삭제·시간·다른 날 편집은 그대로.
-    const rank = new Map(previous.map((id, i) => [id, i]));
-    const all = itemsOf(current);
-    const dayItems = all.filter(i => i.day === dragDay)
-      .sort((a, b) => (rank.get(a.id) ?? previous.length) - (rank.get(b.id) ?? previous.length));
-    let k = 0;
-    setItems(current, all.map(i => i.day === dragDay ? dayItems[k++] : i));
-    render();
-    toast("이전 순서로 되돌렸어요");
-  }, 10000);
+  showUndoSnackbar("순서 바꿨어요", "되돌리기", () => restoreDayOrder(tripId, dragDay, previous), 10000);
 }
 
 // ---- 이벤트 (새 동작) ------------------------------------------------------
@@ -1608,7 +1615,26 @@ document.addEventListener("click", event => {
       XO_AI_ASK.open(Number(btn.dataset.day), RECALC_AI_REQUEST);
       break;
     case "time-order-dismiss":
-      timeOrderPromptDays.delete(`${trip.id}:${day}`);
+      timeOrderDismissed.add(`${trip.id}:${day}`);
+      render();
+      break;
+    case "time-order-sort": {
+      if (!trip) break;
+      const tripId = trip.id, sortDay = day;
+      const previous = itemsOf(trip).filter(i => i.day === sortDay).map(i => i.id);
+      setItems(trip, model.sortDayByTime(itemsOf(trip), sortDay));
+      routeFixKey = `${tripId}:${sortDay}`;
+      render();
+      showUndoSnackbar("순서 바꿨어요", "되돌리기", () => restoreDayOrder(tripId, sortDay, previous), 10000);
+      break;
+    }
+    case "route-fix-ai":
+      routeFixKey = null;
+      render();
+      XO_AI_ASK.open(day, ROUTE_FIX_AI_REQUEST);
+      break;
+    case "route-fix-dismiss":
+      routeFixKey = null;
       render();
       break;
     case "restore-day": confirmRestoreDay(day); break;

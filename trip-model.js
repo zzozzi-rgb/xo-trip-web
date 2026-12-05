@@ -236,6 +236,42 @@ globalThis.XO_MODEL = (() => {
     return minutes < 300 ? minutes + 1440 : minutes;
   }
 
+  // 그날이 차지한 배열 자리(slot)는 두고, 시각이 있는 카드만 시간순으로 다시 채운다.
+  // 시각 없는 카드(시간 -·빈칸)는 제자리. 다른 날은 그대로. 새 배열을 돌려준다.
+  function sortDayByTime(items, day) {
+    const targetDay = Number(day);
+    const result = items.slice();
+    const slots = [];
+    for (let i = 0; i < result.length; i++) {
+      if (result[i] && Number(result[i].day) === targetDay) slots.push(i);
+    }
+    const timed = slots
+      .map((index, order) => ({ item: result[index], minutes: itemMinutes(result[index]), order }))
+      .filter(entry => entry.minutes != null)
+      .sort((a, b) => a.minutes - b.minutes || a.order - b.order);
+    let next = 0;
+    slots.forEach(index => {
+      if (itemMinutes(result[index]) == null) return; // 시각 없는 카드는 제자리.
+      result[index] = timed[next].item;
+      next += 1;
+    });
+    return result;
+  }
+
+  // 그날 카드를 배열 순서로 훑어, 시각 없는 카드는 건너뛰고 시간이 거꾸로 가는 곳이 있으면 true.
+  function dayOutOfTimeOrder(items, day) {
+    const targetDay = Number(day);
+    let previous = -Infinity;
+    for (const item of items) {
+      if (!item || Number(item.day) !== targetDay) continue;
+      const minutes = itemMinutes(item);
+      if (minutes == null) continue;
+      if (minutes < previous) return true;
+      previous = minutes;
+    }
+    return false;
+  }
+
   // 여행 시작 자정 기준 절대 분. 심야는 다음 날 새벽으로 넘긴다.
   function itemAbsMinutes(item) {
     const minutes = itemMinutes(item);
@@ -826,17 +862,9 @@ globalThis.XO_MODEL = (() => {
     return { from: origin.number, to: destination.number, url };
   }
 
-  // 그날 일정을 시간순·취소 제외로 이은 구글 지도 경로(5곳씩 끝점 공유).
+  // 그날 일정을 카드 순서·취소 제외 (카드와 같은 순서)로 이은 구글 지도 경로(5곳씩 끝점 공유).
   function daySegments(items, day) {
-    const sorted = items
-      .filter(item => item.day === day && item.status !== "취소")
-      .map((item, originalIndex) => ({ item, originalIndex }))
-      .sort((a, b) => {
-        const left = itemMinutes(a.item);
-        const right = itemMinutes(b.item);
-        return (left == null ? Infinity : left) - (right == null ? Infinity : right) || a.originalIndex - b.originalIndex;
-      })
-      .map(entry => entry.item);
+    const sorted = items.filter(item => item.day === day && item.status !== "취소");
 
     const stops = [];
     sorted.forEach((item, index) => {
@@ -1598,6 +1626,8 @@ ${sections}
     parseTime,
     formatTime,
     itemMinutes,
+    sortDayByTime,
+    dayOutOfTimeOrder,
     itemAbsMinutes,
     dateInZone,
     recalculate,
