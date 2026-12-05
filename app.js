@@ -1842,7 +1842,7 @@ document.addEventListener("click", async event => {
       break;
     }
     case "ai-apply-clipboard": aiWizard.paste(); break;
-    case "ai-ask": XO_AI_ASK.open(Number(btn.dataset.day) || null); break;
+    case "ai-ask": XO_AI_ASK.open(Number(btn.dataset.day) || null, undefined, btn.dataset.forceDay === "1"); break;
     case "ai-undo": restoreUndo(); break;
     case "import-overwrite": importChoice("overwrite"); break;
     case "import-addnew": importChoice("addnew"); break;

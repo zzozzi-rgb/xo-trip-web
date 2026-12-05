@@ -181,9 +181,10 @@ function schedulePage(trip) {
   const dayIndex = day;
   const dayItems = items.filter(i => i.day === dayIndex);
   const next = model.nextStop(trip, items, Array.from(done));
+  const orderPrompt = timeOrderPrompt(trip, dayIndex, dayItems);
   const parts = [];
   parts.push(statusBar(trip));
-  parts.push(dayFlagBanner(dayItems, dayIndex));
+  parts.push(orderPrompt ? "" : dayFlagBanner(dayItems, dayIndex));
   if (next) parts.push(nextHero(trip, next));
   parts.push(dayTabs(trip, items, dayIndex));
   parts.push(dayHeader(trip, dayIndex, dayItems, done));
@@ -191,8 +192,8 @@ function schedulePage(trip) {
   if (dayItems.length || editing) {
     parts.push(`<div class="schedule-add"><button type="button" class="button" data-action="new-item">${icon("add")} 일정 추가</button></div>`);
   }
-  parts.push(timeOrderPrompt(trip, dayIndex, dayItems));
-  parts.push(timeline(trip, dayItems, done, next));
+  parts.push(orderPrompt);
+  parts.push(timeline(trip, dayItems, done, next, dayIndex));
   return parts.join("");
 }
 
@@ -325,15 +326,21 @@ function nextKicker(trip, next) {
 }
 
 function nextHero(trip, next) {
-  return `<button type="button" class="next-hero" data-action="next-open" data-id="${escape(next.id)}">
-    <span class="next-contour" aria-hidden="true"></span>
-    <span class="next-main">
-      <span class="kicker light">${escape(nextKicker(trip, next))}</span>
-      <span class="next-title">${escape(headTitle(next.title))}</span>
-      <span class="next-sub">${escape(catLabel(trip, next.cat))} · ${next.day}일차</span>
-    </span>
-    <span class="next-arrow" aria-hidden="true">→</span>
-  </button>`;
+  return `<div class="next-hero-stack">
+    <button type="button" class="next-hero" data-action="next-open" data-id="${escape(next.id)}">
+      <span class="next-contour" aria-hidden="true"></span>
+      <span class="next-main">
+        <span class="kicker light">${escape(nextKicker(trip, next))}</span>
+        <span class="next-title">${escape(headTitle(next.title))}</span>
+        <span class="next-sub">${escape(catLabel(trip, next.cat))} · ${next.day}일차</span>
+      </span>
+      <span class="next-arrow" aria-hidden="true">→</span>
+    </button>
+    <div class="next-hero-actions">
+      <a class="button--outline" href="${escape(directionsUrl(next))}" target="_blank" rel="noopener">길찾기</a>
+      <button type="button" class="button--outline" data-action="show-staff" data-id="${escape(next.id)}">보여주기</button>
+    </div>
+  </div>`;
 }
 
 // ---- C. 날짜 탭 ------------------------------------------------------------
@@ -385,7 +392,7 @@ function iconRow(trip, dayIndex) {
   return `<div class="icon-row labeled-row">
     ${labeledIcon(icon("auto_awesome"), "AI에게 요청", "ai-ask", ` data-day="${dayIndex}"`)}
     ${labeledIcon(icon("map"), "동선", "day-route")}
-    ${labeledIcon(icon("schedule"), "시간 정리", "recalc-day")}
+    ${labeledIcon(icon("group"), "일행", "mates-locate")}
     ${labeledIcon(icon("edit"), "편집", "edit-toggle")}
     ${labeledIcon(icon("chevron_down"), "더보기", "more-menu")}
   </div>`;
@@ -394,8 +401,8 @@ function iconRow(trip, dayIndex) {
 // 아이콘 줄 [⋯ 더보기] — 자주 쓰지 않는 세 가지를 작은 시트로 모은다.
 function openMoreMenu() {
   showDialog("더 보기", `<div class="manage-actions">
+    <button type="button" class="button button--outline" data-action="recalc-day">${icon("schedule")}시간 정리</button>
     <button type="button" class="button button--outline" data-action="spots-open">${icon("place")}추천 장소</button>
-    <button type="button" class="button button--outline" data-action="mates-locate">${icon("group")}일행 위치</button>
     <button type="button" class="button button--outline" data-action="offline-prep">${icon("flight")}출국 준비</button>
     <button type="button" class="button button--outline" data-action="print-pdf">${icon("content_copy")}일정 PDF로 저장</button>
   </div>`);
@@ -451,7 +458,6 @@ function timeOrderPrompt(trip, dayIndex, items) {
       <p class="meta" role="status">카드 순서가 시간과 달라요</p>
       <div class="time-order-actions">
         <button type="button" class="button small" data-action="time-order-sort">시간순으로 놓기</button>
-        <button type="button" class="text-button" data-action="recalc-day">시간 정리</button>
         <button type="button" class="text-button" data-action="time-order-dismiss">닫기</button>
       </div>
     </div>`;
@@ -531,9 +537,9 @@ function legRowHtml(leg) {
   return `<div class="leg-row">${iconHtml}<span>${escape(legLabel(leg))}</span></div>`;
 }
 
-function timeline(trip, dayItems, done, next) {
+function timeline(trip, dayItems, done, next, dayIndex) {
   if (!dayItems.length) {
-    return `<div class="schedule-empty"><p class="empty">이 날은 아직 일정이 없어요.</p><div class="empty-actions">${editing ? "" : `<button type="button" class="button" data-action="new-item">${icon("add")} 일정 추가</button>`}<button type="button" class="button button--outline" data-action="manage">AI에게 요청</button></div></div>`;
+    return `<div class="schedule-empty"><p class="empty">이 날은 아직 일정이 없어요.</p><div class="empty-actions">${editing ? "" : `<button type="button" class="button" data-action="new-item">${icon("add")} 일정 추가</button>`}<button type="button" class="button button--outline" data-action="ai-ask" data-day="${dayIndex}" data-force-day="1">AI에게 요청</button></div></div>`;
   }
   const legs = dayLegMap(dayItems);
   const refundIds = taxRefundDepartureIds(trip);
@@ -557,7 +563,7 @@ function timelineRow(trip, item, index, count, leg, isDone, cancelled, isNext, i
     <div class="tl-rail"><span class="pin">${String(index + 1).padStart(2, "0")}</span></div>
     <div class="tl-col">
       ${leg ? legRowHtml(leg) : ""}
-      <article class="stop ${isDone || cancelled ? "done" : ""}">
+      <article class="stop ${isDone || cancelled ? "done" : ""}"${editing ? ` data-action="item-edit" data-id="${escape(item.id)}"` : ""}>
         <div class="stop-top">
           <time>${escape(item.time || "—")}</time>
           <span class="stop-cat">${escape(cat)}</span>
@@ -568,12 +574,11 @@ function timelineRow(trip, item, index, count, leg, isDone, cancelled, isNext, i
           ${String(item.flag || "").trim() ? `<button type="button" class="pill flag" data-action="item-detail" data-id="${escape(item.id)}" aria-label="확인 필요: ${escape(item.flag)}">확인 필요</button>` : ""}
           ${editing ? "" : `<button type="button" class="stop-check" data-action="done" data-id="${escape(item.id)}" aria-pressed="${isDone}" aria-label="${isDone ? "완료 취소" : "완료"}: ${escape(item.title)}"><span aria-hidden="true">${isDone ? "✓" : ""}</span></button>`}
         </div>
-        <button type="button" class="stop-title" data-action="item-detail" data-id="${escape(item.id)}" style="${cancelled ? "text-decoration:line-through;color:var(--on-surface-variant)" : ""}">${escape(item.title)}</button>
+        <button type="button" class="stop-title" data-action="${editing ? "item-edit" : "item-detail"}" data-id="${escape(item.id)}" style="${cancelled ? "text-decoration:line-through;color:var(--on-surface-variant)" : ""}">${escape(item.title)}</button>
         <p class="stop-note">${escape(summary)}</p>
         ${editing ? `<div class="stop-edit">
           <button type="button" class="text-button" data-action="item-up" data-id="${escape(item.id)}" ${index === 0 ? "disabled" : ""}>↑</button>
           <button type="button" class="text-button" data-action="item-down" data-id="${escape(item.id)}" ${index === count - 1 ? "disabled" : ""}>↓</button>
-          <button type="button" class="text-button" data-action="item-edit" data-id="${escape(item.id)}">수정</button>
           <button type="button" class="text-button danger" data-action="item-delete" data-id="${escape(item.id)}">삭제</button>
         </div>` : ""}
       </article>
@@ -623,6 +628,44 @@ function openItemDetail(item) {
   renderItemDetail();
 }
 
+// 직원에게 보여주기 — 바우처 사진 → 예약번호 → 이 장소 회화 카드 순서로 가장 빠른 것을 연다.
+async function showStaffFor(id) {
+  const trip = activeTrip();
+  const item = trip ? itemsOf(trip).find(i => i.id === id) : null;
+  if (!item) return;
+  // 출국·귀국편이 둘 다 걸리면 편명(KE706 등)이 일정 글에 나오는 쪽을 먼저 — 엉뚱한 편을 내밀지 않게.
+  const itemText = `${item.title} ${item.memo || ""} ${item.route || ""}`.toUpperCase().replace(/\s/g, "");
+  const mentions = l => (`${l.title} ${l.detail || ""} ${l.code || ""}`.toUpperCase().match(/[A-Z0-9]{2}\s?\d{2,4}/g) || [])
+    .some(f => itemText.includes(f.replace(/\s/g, "")));
+  // shortcut: 편명이 없으면 여행 뒤쪽 날은 뒤 티켓(귀국편)부터 — 티켓에 날짜가 붙으면 날짜로 고르기.
+  const lastDay = Math.max(1, ...itemsOf(trip).map(i => Number(i.day) || 1));
+  const late = Number(item.day) > lastDay / 2;
+  const ranked = ticketMatcherRelated(item, ticketsOf(trip), trip.reservations || [])
+    .map((l, i) => ({ l, i, m: mentions(l) }))
+    .sort((a, b) => (b.m - a.m) || (late ? b.i - a.i : a.i - b.i));
+  // 편명이 맞는 편이 있으면 그 편만 본다 — 반대편 사진·번호를 내밀지 않게.
+  const links = (ranked.some(x => x.m) ? ranked.filter(x => x.m) : ranked).map(x => x.l);
+  for (const link of links) {
+    if (!voucherCache[link.ownerId]) {
+      try { voucherCache[link.ownerId] = await voucherFiles(link.ownerId); } catch { voucherCache[link.ownerId] = []; }
+    }
+    if ((voucherCache[link.ownerId] || []).length) {
+      closeSheet();
+      openVoucherViewer(link.ownerId, link.title);
+      return;
+    }
+  }
+  const memo = String(item.memo || "");
+  const memoCode = memo.startsWith("예약 완료: ") ? memo.slice("예약 완료: ".length).split(".")[0].trim() : "";
+  const code = links.map(l => String(l.code || "").trim()).find(Boolean) || memoCode;
+  if (code) {
+    openBigCard({ title: item.title, japanese: code, korean: "예약번호" });
+    return;
+  }
+  detailId = null;
+  openPhrases(item.id);
+}
+
 function renderItemDetail() {
   const trip = activeTrip();
   const item = itemsOf(trip).find(i => i.id === detailId);
@@ -656,6 +699,15 @@ function renderItemDetail() {
         <span class="detail-meta">${item.durationMinutes}분 · ${escape(cat)}${item.isFixedTime ? " · 고정 시간" : ""}</span>
         ${statusTagHtml(item) || `<button type="button" class="status-empty" data-action="item-status" data-id="${escape(item.id)}" aria-label="상태 넣기">상태 넣기</button>`}
       </div>
+      <div class="detail-actions">
+        <a class="button" href="${escape(directionsUrl(item))}" target="_blank" rel="noopener">${icon("place")}구글 지도 길찾기</a>
+        <div class="detail-row">
+          <a class="button--outline" href="${escape(model.mapUrl(item))}" target="_blank" rel="noopener">지도</a>
+          <button type="button" class="button--outline" data-action="detail-phrases">${icon("translate")}회화</button>
+          <button type="button" class="button--outline" data-action="detail-edit" data-id="${escape(item.id)}">${icon("edit")}편집</button>
+        </div>
+        <button type="button" class="button" data-action="show-staff" data-id="${escape(item.id)}">${icon("confirmation_number")}직원에게 보여주기</button>
+      </div>
       ${String(item.flag || "").trim() ? `<div class="flag-box">
         <span class="pill flag">확인 필요</span>
         <p class="flag-reason">${escape(item.flag)}</p>
@@ -683,14 +735,8 @@ function renderItemDetail() {
       <button type="button" class="detail-addwish" data-action="detail-add-wish" data-id="${escape(item.id)}">+ 이곳에서 살 것 추가</button>
       ${taxRefundBlockHtml(trip, item, refundIds)}
       <div class="detail-actions">
-        <a class="button" href="${escape(directionsUrl(item))}" target="_blank" rel="noopener">${icon("place")}구글 지도 길찾기</a>
-        <div class="detail-row">
-          <a class="button--outline" href="${escape(model.mapUrl(item))}" target="_blank" rel="noopener">지도</a>
-          <button type="button" class="button--outline" data-action="detail-phrases">${icon("translate")}회화</button>
-        </div>
         <button type="button" class="button--outline" data-action="detail-done" data-id="${escape(item.id)}">${icon("check")}${done ? "완료 취소" : "완료 표시"}</button>
         <a class="button--outline" href="${escape(taxiUrl(item))}" target="_blank" rel="noopener">택시 호출 · Uber</a>
-        <button type="button" class="button--outline" data-action="detail-edit" data-id="${escape(item.id)}">${icon("edit")}편집</button>
       </div>
       <div class="detail-linkrow">
         <button type="button" data-action="copy" data-copy="${escape(addr)}">주소 복사</button>
@@ -1163,19 +1209,25 @@ function openDayRoute(dayIndex) {
 }
 
 function openMatesLocate() {
-  $("#sheet-body").innerHTML = `
-    ${sheetHeadHtml("일행 위치", "일행 위치 확인", "")}
-    <div class="sheet-pad">
-      <p class="meta detail-block">구글 지도의 위치 공유에서 일행 위치를 볼 수 있어요.</p>
-      <a class="button" href="https://www.google.com/maps" target="_blank" rel="noopener">${icon("map")}구글 지도 열기</a>
-    </div>
-    <div class="locate-guide">
-      <ol class="locate-steps">
+  let helpSeen = false;
+  try { helpSeen = localStorage.getItem("xo.matesLocateHelpSeen") === "1"; } catch {}
+  try { localStorage.setItem("xo.matesLocateHelpSeen", "1"); } catch {}
+  const steps = `<ol class="locate-steps">
         <li><span>구글 지도 오른쪽 위 <b>내 프로필 사진</b> → <b>위치 공유</b></span></li>
         <li><span>처음 한 번: <b>새로 공유</b> → 일행 고르기 → 기간 <b>여행 끝날 때까지</b></span></li>
         <li><span>다음부터는 위치 공유 화면에서 일행 위치를 바로 볼 수 있어요.</span></li>
-      </ol>
-    </div>`;
+      </ol>`;
+  $("#sheet-body").innerHTML = `
+    ${sheetHeadHtml("일행", "일행", "")}
+    <div class="sheet-pad">
+      <div class="manage-actions">
+        <a class="button" href="https://www.google.com/maps" target="_blank" rel="noopener">${icon("map")}일행 위치 보기</a>
+        <button type="button" class="button button--outline" data-action="mates-manage">일정 보내기 · 함께 편집</button>
+      </div>
+    </div>
+    ${helpSeen
+      ? `<details class="fold"><summary><span><strong>처음 켜는 방법 보기</strong></span><span class="fold-sign" aria-hidden="true"></span></summary><div class="fold-body">${steps}</div></details>`
+      : `<div class="locate-guide">${steps}</div>`}`;
   openSheet();
 }
 
@@ -1460,7 +1512,7 @@ function toggleDone(id) {
   render();
 }
 
-// ---- 길게 눌러 순서 바꾸기 ---------------------------------------------------
+// ---- 끌어서 순서 바꾸기 -----------------------------------------------------
 // render() 마다 카드 DOM 이 새로 그려지므로 document 위임으로 pointer 이벤트를 받는다.
 
 function startDragPress() {
@@ -1591,7 +1643,7 @@ document.addEventListener("pointermove", event => {
   const d = dragPress;
   if (!d || event.pointerId !== d.pointerId) return;
   if (!d.active) {
-    // 누른 뒤 450ms 안에 8px 넘게 움직이면 스크롤로 보고 길게 누르기를 포기한다.
+    // 누른 뒤 450ms 안에 8px 넘게 움직이면 스크롤로 보고 끌기를 포기한다.
     if (Math.hypot(event.clientX - d.startX, event.clientY - d.startY) > 8) cancelDragPress();
     return;
   }
@@ -1635,6 +1687,7 @@ document.addEventListener("click", event => {
     case "spots-open": closeDialog(); openSpots(); break;
     case "day-route": openDayRoute(day); break;
     case "mates-locate": closeDialog(); openMatesLocate(); break;
+    case "mates-manage": managerPanel = "people"; openManage(); $("#sheet-body [data-panel='people']")?.scrollIntoView({ block: "start" }); break;
     case "offline-prep": closeDialog(); openOfflinePrep(); break;
     case "print-pdf": {
       closeDialog();
@@ -1658,7 +1711,7 @@ document.addEventListener("click", event => {
       render();
       break;
     case "flag-clear": clearItemFlag(btn.dataset.id); break;
-    case "recalc-day": openRecalcPreview(); break;
+    case "recalc-day": closeDialog(); openRecalcPreview(); break;
     case "recalc-apply": applyRecalcPreview(); break;
     case "recalc-cancel": closeSheet(); break;
     case "recalc-ai-ask":
@@ -1717,6 +1770,7 @@ document.addEventListener("click", event => {
       openPhrases(focusId);
       break;
     }
+    case "show-staff": showStaffFor(btn.dataset.id); break;
     case "detail-add-wish": {
       const it = trip ? itemsOf(trip).find(i => i.id === btn.dataset.id) : null;
       detailId = null;

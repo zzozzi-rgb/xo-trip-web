@@ -165,11 +165,19 @@ function openPhrases(focusItemId) {
   openSheet();
 }
 
-function phraseSection(title, hint) {
-  return `<div class="phrase-section">
+function phraseSection(title, hint, anchor) {
+  return `<div class="phrase-section"${anchor ? ` id="${escape(anchor)}"` : ""}>
     <span class="phrase-section-title">${escape(title)}</span>
     ${hint ? `<span class="phrase-section-hint">${escape(hint)}</span>` : ""}
   </div>`;
+}
+
+// 목차 — 한 줄 가로 스크롤. 누르면 그 묶음 머리글로 내려간다.
+function phraseJumpRow(items) {
+  if (!items.length) return "";
+  return `<div class="phrase-jumps" role="navigation" aria-label="회화 목차" style="display:flex;gap:8px;overflow-x:auto;overflow-y:hidden;padding:12px 20px 0;scrollbar-width:none">${
+    items.map(it => `<button type="button" class="phrase-jump" data-action="phrase-jump" data-target="${escape(it.anchor)}" style="flex:none;min-height:44px;padding:0 14px;font-size:13px;line-height:16px;font-weight:600;border:1px solid var(--outline-variant);border-radius:999px;background:var(--surface-variant);color:var(--on-surface);white-space:nowrap">${escape(it.label)}</button>`).join("")
+  }</div>`;
 }
 
 function phraseRowHtml(card, language, removable = false) {
@@ -211,6 +219,22 @@ function renderPhraseSheet(trip, pack) {
   const restCount = restGroups.reduce((n, s) => n + pack.groups[s].length, 0);
   const tripCards = trip.showCards || [];
 
+  // 일정이 어느 정도 채워지면 장소 카드가 자동으로 생긴다(택시 기사에게 보여 주기 좋게).
+  const placeCards = P.tripPlaceCards ? P.tripPlaceCards(items, pack.code) : [];
+  // 일정에서 열었으면 그 일정의 장소 카드 — 앱 placeCardsFor 와 같은 규칙('제목' 또는 '제목 · …').
+  const focusTitle = focusItem ? String(focusItem.title || "").trim() : "";
+  const focusPlace = focusTitle ? placeCards.filter(c => c.title === focusTitle || c.title.startsWith(focusTitle + " · ")) : [];
+
+  // 목차 — 이 시트에 실제로 그리는 묶음만 칩으로 세운다. 긴급은 팩에 문장이 있으면 늘 들어간다.
+  const jump = [];
+  if (placeCards.length && !focus.length) jump.push({ label: "이 여행 장소", anchor: "phrase-places" });
+  if (!focus.length) {
+    order.forEach(s => {
+      if ((pack.groups[s] || []).length) jump.push({ label: P.labelOf(pack, s), anchor: "phrase-" + s });
+    });
+  }
+  if (custom.length) jump.push({ label: "내 문장", anchor: "phrase-custom" });
+
   phraseOpenCards = [];
   const sub = focus.length
     ? "지금 상황에 맞는 문장부터 골랐어요"
@@ -226,28 +250,46 @@ function renderPhraseSheet(trip, pack) {
     <button type="button" class="sheet-close" data-action="sheet-close" aria-label="닫기">${icon("close")}</button>
   </div>`);
 
+  // 직접 입력·번역 — 긴 시트 맨 위에 둔다(일정에서 열었으면 그 상황 문장 다음). 없는 말은 여기서 바로.
+  const inputHtml = (`<div class="sheet-pad">
+    <textarea class="phrase-input" data-phrase-input rows="2" maxlength="120" aria-label="번역할 문장" placeholder="${escape(pack.label)}·영어·한국어 아무거나"></textarea>
+    <div class="phrase-input-actions">
+      <button type="button" class="text-button" data-action="phrase-clear">지우기</button>
+      <button type="button" class="button--outline" data-action="phrase-translate" data-target="${escape(pack.code)}">${icon("translate")}번역</button>
+      <button type="button" class="button--primary" data-action="phrase-add">${icon("add")}크게 보기</button>
+    </div>
+    <p class="meta">회화에 없는 말은 한국어로 쓰고 '번역'을 누르세요. 파파고가 열려요. 번역된 문장을 복사해 여기에 붙여넣고 '크게 보기'를 누르면 카드로 보여 줄 수 있어요.</p>
+    <a class="button button--outline phrase-voice" href="https://papago.naver.com/" target="_blank" rel="noopener">말로 통역하기 · 파파고</a>
+  </div>`);
+  if (!focus.length) parts.push(inputHtml);
+
+  parts.push(phraseJumpRow(jump));
+
   parts.push(`<button type="button" class="phrase-name" data-action="phrase-name">
     <span class="phrase-name-label${name ? " filled" : ""}">${name ? "예약자명 · " + escape(name) : "예약자명 설정"}</span>
   </button>`);
 
+  if (focusPlace.length) {
+    parts.push(phraseSection("이 일정 장소", "일정에서 자동으로 만들었어요"));
+    focusPlace.forEach(c => parts.push(phraseRowHtml(c, pack.code)));
+  }
   if (focusedCards.length) {
     parts.push(phraseSection("지금 상황에 맞는 문장", focus.map(s => P.labelOf(pack, s)).join(" · ")));
     focusedCards.forEach(c => parts.push(phraseRowHtml(c, pack.code)));
   }
+  if (focus.length) parts.push(inputHtml);
 
   // '이번 여행' 묶음은 뺐다 — 숙소·수령처는 '이 여행 장소'에, 나머지 문장은 상황별 묶음에 이미 있다.
 
-  // 일정이 어느 정도 채워지면 장소 카드가 자동으로 생긴다(택시 기사에게 보여 주기 좋게).
-  const placeCards = P.tripPlaceCards ? P.tripPlaceCards(items, pack.code) : [];
   if (placeCards.length && !focus.length) {
-    parts.push(phraseSection("이 여행 장소", placeCards.length + "곳 · 일정에서 자동으로 만들었어요"));
+    parts.push(phraseSection("이 여행 장소", placeCards.length + "곳 · 일정에서 자동으로 만들었어요", "phrase-places"));
     placeCards.forEach(c => parts.push(phraseRowHtml(c, pack.code)));
   }
 
   if (!focus.length) {
     order.forEach(s => {
       if (!(pack.groups[s] || []).length) return;
-      parts.push(phraseSection(P.labelOf(pack, s), ""));
+      parts.push(phraseSection(P.labelOf(pack, s), "", "phrase-" + s));
       P.cards(pack, s, name).forEach(c => parts.push(phraseRowHtml(c, pack.code)));
     });
   } else if (restGroups.length) {
@@ -266,21 +308,9 @@ function renderPhraseSheet(trip, pack) {
   }
 
   if (custom.length) {
-    parts.push(phraseSection("내 문장", "✕ 로 지우기"));
+    parts.push(phraseSection("내 문장", "✕ 로 지우기", "phrase-custom"));
     custom.forEach(c => parts.push(phraseRowHtml(c, pack.code, true)));
   }
-
-  parts.push(phraseSection("직접 입력", ""));
-  parts.push(`<div class="sheet-pad">
-    <textarea class="phrase-input" data-phrase-input rows="2" maxlength="120" aria-label="번역할 문장" placeholder="${escape(pack.label)}·영어·한국어 아무거나"></textarea>
-    <div class="phrase-input-actions">
-      <button type="button" class="text-button" data-action="phrase-clear">지우기</button>
-      <button type="button" class="button--outline" data-action="phrase-translate" data-target="${escape(pack.code)}">${icon("translate")}번역</button>
-      <button type="button" class="button--primary" data-action="phrase-add">${icon("add")}크게 보기</button>
-    </div>
-    <p class="meta">회화에 없는 말은 한국어로 쓰고 '번역'을 누르세요. 파파고가 열려요. 번역된 문장을 복사해 여기에 붙여넣고 '크게 보기'를 누르면 카드로 보여 줄 수 있어요.</p>
-    <a class="button button--outline phrase-voice" href="https://papago.naver.com/" target="_blank" rel="noopener">말로 통역하기 · 파파고</a>
-  </div>`);
 
   $("#sheet-body").innerHTML = parts.join("");
 }
@@ -389,6 +419,11 @@ document.addEventListener("click", event => {
       phraseAllOpen = !phraseAllOpen;
       reRenderPhraseSheet();
       break;
+    case "phrase-jump": {
+      const target = document.getElementById(btn.dataset.target);
+      if (target) target.scrollIntoView({ block: "start" });
+      break;
+    }
     case "phrase-add": {
       const input = $("[data-phrase-input]");
       const trip = activeTrip();

@@ -1174,7 +1174,7 @@ body:has(dialog[open]) .toast.show { transform: translateX(-50%) translateY(0); 
   color: var(--surface);
 }
 .stop-edit { display: flex; align-items: center; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
-.stop-edit .text-button { min-height: 34px; padding: 4px 8px; font-size: 12px; }
+.stop-edit .text-button { min-height: 44px; min-width: 44px; padding: 4px 8px; font-size: 12px; }
 .timeline li.next .stop { box-shadow: 0 0 0 2px color-mix(in srgb, var(--on-surface) 16%, transparent), var(--shadow-2); }
 .timeline li.dragging { z-index: 6; cursor: grabbing; user-select: none; -webkit-user-select: none; }
 .timeline li.dragging .stop {
@@ -2285,3 +2285,7 @@ html:has(.ai-wizard[open], .ai-sheet[open]) { overflow: hidden; }
   font-size: 13px; color: var(--on-surface-variant);
 }
 .pass-empty-hint .text-button { margin-left: auto; }
+.next-hero-stack { margin: 8px 18px 0; }
+.next-hero-stack .next-hero { width: 100%; margin: 0; }
+.next-hero-actions { display: flex; gap: 8px; margin-top: 8px; }
+.next-hero-actions > * { flex: 1; min-height: 44px; }

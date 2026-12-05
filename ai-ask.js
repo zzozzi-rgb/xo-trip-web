@@ -87,7 +87,8 @@ globalThis.XO_AI_ASK = (() => {
     draftInput()?.focus({ preventScroll: true });
   }
 
-  function open(currentDay, preset) {
+  // forceDay: 빈 날 버튼처럼 그날을 보고 누른 경우 — 예전에 고른 범위 대신 그날로.
+  function open(currentDay, preset, forceDay) {
     const trip = currentTrip();
     if (!trip) return;
     const days = daysOf(trip);
@@ -96,7 +97,7 @@ globalThis.XO_AI_ASK = (() => {
       draftText = preset;
       draftScope = currentDay;
     }
-    if (draftScope === undefined) draftScope = viewed;
+    if (draftScope === undefined || forceDay) draftScope = viewed;
     else if (draftScope != null && !days.includes(draftScope)) draftScope = viewed;
     renderAsk(trip, days);
     // 보내는 중에 창을 다시 열면 새로 보내지 않고 같은 대기 화면을 다시 보여 준다.
