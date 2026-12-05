@@ -1169,6 +1169,9 @@ function openMatesLocate() {
   openSheet();
 }
 
+// AI에게 시간 정리를 더 정확히 맡길 때의 요청 — 카드 순서는 그대로, 시작 시각만 다시.
+const RECALC_AI_REQUEST = "이 날 카드 순서는 그대로 두고, 실제 이동 시간과 영업시간을 확인해 시작 시각을 다시 정리해 줘. 고정 시간 일정은 그대로, 점심은 11~14시·저녁은 17~21시 안에 두고, 맞출 수 없으면 무엇이 안 맞는지 memo 에 적어 줘.";
+
 function openRecalcPreview() {
   const trip = activeTrip();
   if (!trip) return;
@@ -1206,6 +1209,7 @@ function openRecalcPreview() {
     <div class="ai-bottom">
       <div class="ai-bottom-row">
         <button type="button" class="text-button" data-action="recalc-cancel">취소</button>
+        <button type="button" class="button--outline" data-action="recalc-ai-ask" data-day="${day}">AI에게 더 정확히 맡기기</button>
         <button type="button" class="button--primary" data-action="recalc-apply">적용</button>
       </div>
     </div>`;
@@ -1460,6 +1464,10 @@ document.addEventListener("click", event => {
     case "recalc-day": openRecalcPreview(); break;
     case "recalc-apply": applyRecalcPreview(); break;
     case "recalc-cancel": closeSheet(); break;
+    case "recalc-ai-ask":
+      closeSheet();
+      XO_AI_ASK.open(Number(btn.dataset.day), RECALC_AI_REQUEST);
+      break;
     case "time-order-dismiss":
       timeOrderPromptDays.delete(`${trip.id}:${day}`);
       render();

@@ -718,7 +718,10 @@ function openWishEditor(w) {
     ${w ? `<button type="button" class="remove" data-action="wish-delete" data-id="${escape(w.id)}">이 품목 삭제</button>` : ""}</form>`);
 }
 
-// 살 것의 현지어 이름·설명을 AI 에 물어 채운다 (앱은 AI 를 직접 부르지 않는다).
+// 살 것의 현지어 이름·설명을 채운다. 로그인했으면 서버 AI(patch)가 바로 채우고,
+// 아니면(또는 서버가 안 되면) 요청 문구를 복사해 붙여넣기로 받는다.
+let wishLocalFilling = false;
+
 function wishLocalFillPrompt(trip) {
   const targets = wishOf(trip).filter(w => !String(w.nameLocal || "").trim() || !String(w.note || "").trim());
   const lang = typeof model.languageLabel === "function" ? model.languageLabel(trip) : "현지어";
@@ -730,29 +733,9 @@ function wishLocalFillPrompt(trip) {
   ].join("\n");
 }
 
-function startWishLocalFill(trip) {
-  const targets = wishOf(trip).filter(w => !String(w.nameLocal || "").trim() || !String(w.note || "").trim());
-  if (!targets.length) { toast("이미 다 채워져 있어요"); return; }
-  sendToAi(wishLocalFillPrompt(trip), "현지어·설명 요청을");
-  showDialog("현지어·설명 채우기", `<form class="editor" data-form="wish-local">
-    <p class="meta">위 요청을 AI 에 붙여 넣고, 받은 답(JSON)을 아래에 붙여 넣어 주세요. 이미 적은 값은 그대로 두고 빈 칸만 채워요.</p>
-    <textarea name="answer" rows="8" placeholder='[{"id":"...","nameLocal":"...","note":"..."}]'></textarea>
-    <button type="button" class="button" data-action="wish-local-fill">채우기</button></form>`);
-}
-
-function applyWishLocalAnswer() {
-  const trip = activeTrip();
-  if (!trip) return;
-  const box = document.querySelector('#dialog-body textarea[name="answer"]');
-  const raw = String(box?.value || "");
-  const start = raw.indexOf("[");
-  const end = raw.lastIndexOf("]");
-  if (start < 0 || end <= start) { toast("답에서 JSON 을 찾지 못했어요"); return; }
-  let rows;
-  try { rows = JSON.parse(raw.slice(start, end + 1)); } catch { toast("JSON 을 읽지 못했어요"); return; }
-  if (!Array.isArray(rows)) { toast("JSON 을 읽지 못했어요"); return; }
+function fillWishBlanks(trip, rows) {
   const byId = new Map();
-  rows.forEach(row => {
+  (Array.isArray(rows) ? rows : []).forEach(row => {
     if (!row || typeof row !== "object") return;
     const id = String(row.id || "").trim();
     if (!id) return;
@@ -772,10 +755,62 @@ function applyWishLocalAnswer() {
     if (changed) filled += 1;
     return out;
   });
-  if (!filled) { toast("새로 채울 칸이 없어요"); return; }
+  if (!filled) { toast("새로 채울 칸이 없어요"); return 0; }
   state.wishlist[trip.id] = next;
-  save(); closeDialog(); render();
+  save(); render();
   toast(`${filled}개 채웠어요`);
+  return filled;
+}
+
+function openWishLocalPaste(trip) {
+  sendToAi(wishLocalFillPrompt(trip), "현지어·설명 요청을");
+  showDialog("현지어·설명 채우기", `<form class="editor" data-form="wish-local">
+    <p class="meta">위 요청을 AI 에 붙여 넣고, 받은 답(JSON)을 아래에 붙여 넣어 주세요. 이미 적은 값은 그대로 두고 빈 칸만 채워요.</p>
+    <textarea name="answer" rows="8" placeholder='[{"id":"...","nameLocal":"...","note":"..."}]'></textarea>
+    <button type="button" class="button" data-action="wish-local-fill">채우기</button></form>`);
+}
+
+async function startWishLocalFill(trip) {
+  const targets = wishOf(trip).filter(w => !String(w.nameLocal || "").trim() || !String(w.note || "").trim());
+  if (!targets.length) { toast("이미 다 채워져 있어요"); return; }
+  if (globalThis.XO_CLOUD && XO_CLOUD.session()) {
+    if (wishLocalFilling) return;
+    wishLocalFilling = true;
+    toast("AI가 채우는 중이에요");
+    try {
+      const data = XO_AI_PATCH.promptData(trip, [], targets, null);
+      const request = "일정은 바꾸지 말고, 살 것(wishes) 중 nameLocal(현지어 상품명, 가게 점원에게 보여 줄 이름)이나 note(한국어 한 줄 설명, 무엇인지·찾는 법 20자 안팎)가 빈 품목만 wish 로 채워 줘. 확인 못 한 건 비워 둬.";
+      const answer = await XO_AI_CALL.call("patch", data, request);
+      const result = XO_AI_PATCH.apply(answer, trip, [], wishOf(trip));
+      if (result) {
+        fillWishBlanks(trip, result.wishes);
+      } else {
+        toast("AI 연결이 안 돼요. 요청 문구로 할게요");
+        openWishLocalPaste(trip);
+      }
+    } catch {
+      toast("AI 연결이 안 돼요. 요청 문구로 할게요");
+      openWishLocalPaste(trip);
+    } finally {
+      wishLocalFilling = false;
+    }
+    return;
+  }
+  openWishLocalPaste(trip);
+}
+
+function applyWishLocalAnswer() {
+  const trip = activeTrip();
+  if (!trip) return;
+  const box = document.querySelector('#dialog-body textarea[name="answer"]');
+  const raw = String(box?.value || "");
+  const start = raw.indexOf("[");
+  const end = raw.lastIndexOf("]");
+  if (start < 0 || end <= start) { toast("답에서 JSON 을 찾지 못했어요"); return; }
+  let rows;
+  try { rows = JSON.parse(raw.slice(start, end + 1)); } catch { toast("JSON 을 읽지 못했어요"); return; }
+  if (!Array.isArray(rows)) { toast("JSON 을 읽지 못했어요"); return; }
+  if (fillWishBlanks(trip, rows)) closeDialog();
 }
 
 function purchasePreviewText(paid) {

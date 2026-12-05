@@ -29,7 +29,8 @@ globalThis.XO_AI_CALL = (() => {
 
   function remaining() { return Math.max(0, DAILY_LIMIT - used()); }
 
-  function remainingText() { return `오늘 ${remaining()}번 남았어요(하루 ${DAILY_LIMIT}번)`; }
+  // 남은 횟수 안내는 뺐다 — 지금은 혼자 써서 서버 한도를 풀어 둠(공개 때 다시).
+  function remainingText() { return ""; }
 
   // 모드별 서버 시간 제한(ai-rules.js). 없으면 140초.
   function timeoutOf(mode) {

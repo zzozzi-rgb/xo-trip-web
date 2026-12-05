@@ -80,11 +80,15 @@ globalThis.XO_AI_ASK = (() => {
     draftInput()?.focus({ preventScroll: true });
   }
 
-  function open(currentDay) {
+  function open(currentDay, preset) {
     const trip = currentTrip();
     if (!trip) return;
     const days = daysOf(trip);
     const viewed = Number.isInteger(currentDay) && days.includes(currentDay) ? currentDay : null;
+    if (typeof preset === "string" && preset.trim()) {
+      draftText = preset;
+      draftScope = currentDay;
+    }
     if (draftScope === undefined) draftScope = viewed;
     else if (draftScope != null && !days.includes(draftScope)) draftScope = viewed;
     renderAsk(trip, days);

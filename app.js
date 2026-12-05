@@ -726,8 +726,7 @@ function aiPanelHtml(trip) {
   return `<div class="manager-panel">
     <div class="step-heading"><span class="step-num">1</span><span class="step-title">AI에게 요청</span></div>
     <button type="button" class="button--primary manager-btn" data-action="new-trip-ai">AI로 여행 만들기</button>
-    <button type="button" class="button--outline manager-btn" data-action="ai-send-current">현재 일정으로 AI에게 요청</button>
-    <p class="meta">지금 일정 ${itemsOf(trip).length}건을 요청 문구로 복사해요. 쓰는 AI 채팅에 붙여넣고 "둘째 날 오후를 쇼핑으로 바꿔 줘"처럼 고칠 점을 말하세요. AI가 고친 일정을 복사해 아래 ‘AI 답 붙여넣기’를 누르면 이 여행 일정이 바뀌어요. 마음에 안 들면 ‘방금 수정 되돌리기’로 돌아가요.</p>
+    <p class="meta">일정을 고치려면 일정 화면의 ‘AI에게 요청’을 쓰세요. 다른 AI 앱에서 받은 답을 복사했다면 아래 ‘AI 답 붙여넣기’를 누르세요. 마음에 안 들면 ‘방금 수정 되돌리기’로 돌아가요.</p>
     <div class="hairline panel-hairline"></div>
     <button type="button" class="button--primary manager-btn" data-action="ai-apply-clipboard">AI 답 붙여넣기</button>
     ${undo ? `<button type="button" class="undo-button" data-action="ai-undo">방금 수정 되돌리기</button>` : ""}
@@ -1570,11 +1569,6 @@ async function handleIncomingLink() {
 
 // ---- AI 패널 동작 --------------------------------------------------------
 
-function currentJsonText() {
-  const trip = activeTrip();
-  return JSON.stringify(model.exportTrip(trip, withMemoGoods(trip, itemsOf(trip)), ticketsOf(trip)), null, 2);
-}
-
 function sendToAi(text, what) {
   if (!copyToClipboard(text)) { toast("복사하지 못했어요"); return; }
   const target = AI_TARGETS.find(t => t.key === "COPY_ONLY");
@@ -1834,7 +1828,6 @@ document.addEventListener("click", async event => {
       renderManagerSheet();
       break;
     }
-    case "ai-send-current": sendToAi(currentJsonText(), `일정 ${trip ? itemsOf(trip).length : 0}건을`); break;
     case "ai-apply-clipboard": aiWizard.paste(); break;
     case "ai-ask": XO_AI_ASK.open(Number(btn.dataset.day) || null); break;
     case "ai-undo": restoreUndo(); break;
