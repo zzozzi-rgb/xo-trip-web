@@ -182,6 +182,18 @@ function schedulePage(trip) {
   const dayItems = items.filter(i => i.day === dayIndex);
   const next = model.nextStop(trip, items, Array.from(done));
   const orderPrompt = timeOrderPrompt(trip, dayIndex, dayItems);
+  // 시간순이고 문구를 맞추는 중이 아니면, 옛 순서 기준 출발지 문구가 남은 날을 한 번만 자동으로 맞춘다.
+  if (orderPrompt === "" && staleRouteKey(trip, dayIndex)) {
+    setTimeout(() => {
+      // 그 사이 다른 보정이 돌기 시작했거나 날·순서·문구가 바뀌었으면 다시 보고 부른다(진행 중 보정을 밀어내지 않게).
+      const current = activeTrip();
+      if (routeFixBusyKey || !current || current.id !== trip.id || day !== dayIndex || route() !== "schedule") return;
+      const key = staleRouteKey(current, dayIndex);
+      if (!key) return;
+      markRouteChecked(key);
+      autoRouteFix(current.id, dayIndex);
+    }, 0);
+  }
   const parts = [];
   parts.push(statusBar(trip));
   parts.push(orderPrompt ? "" : dayFlagBanner(dayItems, dayIndex));
@@ -1194,10 +1206,16 @@ function openDayRoute(dayIndex) {
     return;
   }
   if (segments.length === 1) { openExternal(segments[0].url); return; }
+  const segmentHtml = `<p class="meta">구글 지도 길안내는 한 번에 5곳까지라 나눠서 열어요. 지금 갈 곳 하나만 보려면 일정 카드의 길찾기를 쓰세요.</p>
+    ${segments.map(s => `<button type="button" class="button button--outline" data-action="route-open" data-url="${escape(s.url)}">${s.from}–${s.to}번 일정 길안내</button>`).join("")}`;
+  // KML 은 폰 구글 지도에서 못 연다 — 터치 화면(폰)에서는 버튼을 내지 않는다.
+  if (matchMedia("(pointer: coarse)").matches) {
+    showDialog("그날 동선 지도", `<div class="manage-actions">${segmentHtml}</div>`);
+    return;
+  }
   const dayKml = model.buildTripKml(trip, itemsOf(trip), itemPointOf(trip), dayIndex);
   showDialog("그날 동선 지도", `<div class="manage-actions">
-    <p class="meta">${stops.length}곳을 이어 엽니다 (새 창).</p>
-    ${segments.map(s => `<button type="button" class="button button--outline" data-action="route-open" data-url="${escape(s.url)}">${s.from}–${s.to}번 경로 열기</button>`).join("")}
+    ${segmentHtml}
     <button type="button" class="button button--outline" data-action="kml-download" data-day="${dayIndex}">지도 한 장으로 (KML)</button>
     <button type="button" class="button button--outline" data-action="kml-download" data-day="">전체 동선 KML</button>
     <p class="meta">${dayKml.placed
@@ -1559,6 +1577,48 @@ function restoreDayOrder(tripId, dayIndex, previousIds) {
   toast("이전 순서로 되돌렸어요");
 }
 
+// 짧은 문자열 해시 — 같은 상태로 두 번 부르지 않게 하는 기기 저장 키용.
+function shortHash(text) {
+  let hash = 0;
+  for (let i = 0; i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) | 0;
+  return (hash >>> 0).toString(36);
+}
+
+// 그날 옛 순서 기준 출발지 문구가 남았고 아직 안 맞춰 본 상태면 그 키, 아니면 "".
+function staleRouteKey(trip, dayIndex) {
+  if (routeFixBusyKey || model.dayOutOfTimeOrder(itemsOf(trip), dayIndex)) return "";
+  const key = staleRouteSignature(trip, dayIndex);
+  return key && !routeCheckSeen(key) ? key : "";
+}
+// 그날 어긋난 카드=문구 로 만든 키(없으면 "").
+function staleRouteSignature(trip, dayIndex) {
+  if (!trip) return "";
+  const items = itemsOf(trip);
+  const stale = model.staleRouteIds(items, dayIndex);
+  if (!stale.length) return "";
+  const text = stale.map(id => {
+    const item = items.find(entry => entry.id === id);
+    return id + "=" + ((item && item.route) || "");
+  }).join("|");
+  return `${trip.id}:${dayIndex}:` + shortHash(text);
+}
+
+// 이미 출발지 문구를 맞추기 시작한 날 키. 기기에 최근 100개만 남긴다.
+function routeCheckSeen(key) {
+  try {
+    const saved = JSON.parse(localStorage.getItem("xo-trip-route-checked") || "[]");
+    return Array.isArray(saved) && saved.includes(key);
+  } catch { return false; }
+}
+function markRouteChecked(key) {
+  try {
+    const saved = JSON.parse(localStorage.getItem("xo-trip-route-checked") || "[]");
+    const list = (Array.isArray(saved) ? saved : []).filter(old => old !== key);
+    list.push(key);
+    localStorage.setItem("xo-trip-route-checked", JSON.stringify(list.slice(-100)));
+  } catch {}
+}
+
 // 순서가 바뀐 날의 출발지·이동 문구(route)만 AI 가 다시 쓰게 하고 그것만 적용한다.
 // 로그인 안 됨·오프라인·실패·그 사이 순서가 또 바뀜 → 손으로 누르는 안내(routeFixKey)로 돌아간다.
 async function autoRouteFix(tripId, dayIndex) {
@@ -1575,16 +1635,20 @@ async function autoRouteFix(tripId, dayIndex) {
     const trip = activeTrip();
     if (!trip || trip.id !== tripId) return;
     const sent = snapshot(itemsOf(trip));
-    const answer = await XO_AI_CALL.call("patch", XO_AI_PATCH.promptData(trip, itemsOf(trip), [], dayIndex), ROUTE_FIX_AI_REQUEST);
+    const answer = await XO_AI_CALL.call("patch", XO_AI_PATCH.promptData(trip, itemsOf(trip), [], dayIndex), model.routeFixRequest(itemsOf(trip), dayIndex));
     if (token !== routeFixToken) return;
     const current = activeTrip();
     if (!current || current.id !== tripId) return;
     if (snapshot(itemsOf(current)) !== sent) { fallback = true; return; }
     const changes = XO_AI_PATCH.routeChanges(answer, current, itemsOf(current), dayIndex);
     if (!changes) { fallback = true; return; }
-    if (!changes.size) return;
+    // AI 가 안 고쳤는데 어긋난 문구가 남았으면 손으로 누르는 안내를 띄운다.
+    if (!changes.size) { fallback = !!staleRouteSignature(current, dayIndex); return; }
     const before = new Map(itemsOf(current).filter(i => changes.has(i.id)).map(i => [i.id, String(i.route || "")]));
     setItems(current, itemsOf(current).map(i => changes.has(i.id) ? { ...i, route: changes.get(i.id) } : i));
+    // AI 가 고친 뒤에도 어긋나 보이는 상태는 맞춰 본 것으로 남긴다 — 같은 날을 되풀이해 부르지 않게.
+    const leftKey = staleRouteSignature(activeTrip(), dayIndex);
+    if (leftKey) { markRouteChecked(leftKey); fallback = true; }
     render();
     showUndoSnackbar(`출발지 문구 ${changes.size}곳을 맞췄어요`, "되돌리기", () => {
       const now = activeTrip();
@@ -1735,7 +1799,7 @@ document.addEventListener("click", event => {
     case "route-fix-ai":
       routeFixKey = null;
       render();
-      XO_AI_ASK.open(day, ROUTE_FIX_AI_REQUEST);
+      { const t = activeTrip(); XO_AI_ASK.open(day, t ? model.routeFixRequest(itemsOf(t), day) : ROUTE_FIX_AI_REQUEST); }
       break;
     case "route-fix-dismiss":
       routeFixKey = null;

@@ -272,6 +272,49 @@ globalThis.XO_MODEL = (() => {
     return false;
   }
 
+  // 출발지 문구가 바로 앞 카드와 다른(옛 순서 기준) 카드 id — 취소 카드는 건너뛰고 그날 첫 카드는 잡지 않는다.
+  function staleRouteIds(items, day) {
+    const targetDay = Number(day);
+    const stale = [];
+    let previous = null;
+    for (const item of items) {
+      if (!item || Number(item.day) !== targetDay) continue;
+      if (item.status === "취소") continue;
+      if (previous) {
+        const match = String(item.route || "").trim().match(/^([^\s,(]{1,20})에서(?=\s|,|$)/);
+        if (match) {
+          const token = match[1];
+          const prevText = [previous.title, previous.mapQuery, previous.nameLocal, previous.address]
+            .map(value => value == null ? "" : String(value)).join(" ");
+          const ok = prevText.includes(token) ||
+            ((token === "호텔" || token === "숙소") && /호텔|숙소|체크인|ホテル/.test(prevText));
+          if (!ok) stale.push(item.id);
+        }
+      }
+      previous = item;
+    }
+    return stale;
+  }
+
+  // 출발지 문구를 다시 쓰게 할 때 AI 에게 줄 부탁 — 카드마다 바로 앞 카드를 적어 준다.
+  // "순서에 맞게"만 말하면 AI 가 옛 문구('호텔에서')를 그대로 두는 일이 있었다. 앱 ScheduleLogic.routeFixRequest 와 같은 글.
+  function routeFixRequest(items, day) {
+    const short = title => {
+      const t = String(title || "").trim();
+      const head = t.split(/—|\(/)[0].trim() || t;
+      return head.length > 16 ? head.slice(0, 15) + "…" : head;
+    };
+    const list = items.filter(item => item && Number(item.day) === Number(day) && item.status !== "취소");
+    const lines = list.map((item, index) => index === 0
+      ? `- ${short(item.title)}: 그날 첫 일정`
+      : `- ${short(item.title)}: 바로 앞 '${short(list[index - 1].title)}'에서 출발`);
+    const base = "이 날 카드 순서와 시간은 그대로 두고, 지금 순서에 맞게 각 일정의 route(어디서 출발하는지·이동 방법·걸리는 시간)만 다시 써 줘. " +
+      "route 는 바로 앞 카드 장소에서 출발하는 것으로 쓰고, 예전 문구의 출발지(호텔 등)는 따르지 마.";
+    // 서버가 부탁글 1,500자를 넘으면 거절한다 — 넘칠 만큼 긴 날은 목록 없이 보낸다.
+    const full = base + "\n" + lines.join("\n");
+    return full.length <= 1400 ? full : base;
+  }
+
   // 여행 시작 자정 기준 절대 분. 심야는 다음 날 새벽으로 넘긴다.
   function itemAbsMinutes(item) {
     const minutes = itemMinutes(item);
@@ -1628,6 +1671,8 @@ ${sections}
     itemMinutes,
     sortDayByTime,
     dayOutOfTimeOrder,
+    staleRouteIds,
+    routeFixRequest,
     itemAbsMinutes,
     dateInZone,
     recalculate,
