@@ -394,6 +394,7 @@ function openMoreMenu() {
     <button type="button" class="button button--outline" data-action="spots-open">${icon("place")}추천 장소</button>
     <button type="button" class="button button--outline" data-action="mates-locate">${icon("group")}일행 위치</button>
     <button type="button" class="button button--outline" data-action="offline-prep">${icon("flight")}출국 준비</button>
+    <button type="button" class="button button--outline" data-action="print-pdf">${icon("content_copy")}일정 PDF로 저장</button>
   </div>`);
 }
 
@@ -1421,8 +1422,15 @@ function openItemEditor(item) {
 
 function deleteItem(id) {
   const trip = activeTrip();
-  if (!window.confirm("이 일정을 삭제할까요?")) return;
+  const unsold = trip ? wishOf(trip).filter(w => w && !w.purchased && String(w.id || "").startsWith("wish_s_" + id + "_")) : [];
+  const ask = "이 일정을 삭제할까요?" + (unsold.length ? `\n이 일정의 살 것 ${unsold.length}개도 함께 지워요.` : "");
+  if (!window.confirm(ask)) return;
   setItems(trip, model.removeItem(itemsOf(trip), id));
+  if (unsold.length) {
+    const gone = new Set(unsold.map(w => w.id));
+    state.wishlist[trip.id] = wishOf(trip).filter(w => !gone.has(w.id));
+    save();
+  }
   closeDialog();
   render();
 }
@@ -1570,6 +1578,23 @@ document.addEventListener("click", event => {
     case "day-route": openDayRoute(day); break;
     case "mates-locate": closeDialog(); openMatesLocate(); break;
     case "offline-prep": closeDialog(); openOfflinePrep(); break;
+    case "print-pdf": {
+      closeDialog();
+      if (!trip) break;
+      const frame = document.createElement("iframe");
+      frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+      // 60초 타이머는 afterprint 가 오지 않는 브라우저에서 iframe 이 남지 않게 한다.
+      const remove = () => frame.remove();
+      frame.addEventListener("load", () => {
+        frame.contentWindow.addEventListener("afterprint", remove, { once: true });
+        frame.contentWindow.print();
+      }, { once: true });
+      frame.srcdoc = model.buildPrintHtml(trip, itemsOf(trip));
+      document.body.appendChild(frame);
+      setTimeout(remove, 60000);
+      toast("인쇄 화면에서 'PDF로 저장'을 고르세요");
+      break;
+    }
     case "flag-toggle":
       flagOpenDay = flagOpenDay === Number(btn.dataset.day) ? null : Number(btn.dataset.day);
       render();

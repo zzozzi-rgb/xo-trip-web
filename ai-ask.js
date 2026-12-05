@@ -34,6 +34,13 @@ globalThis.XO_AI_ASK = (() => {
     return trip || null;
   }
 
+  // 빼는 일정에서 나온 살 것 중 아직 안 산 것만 함께 지운다(산 것은 남긴다).
+  function wishesAfterRemove(result) {
+    const removed = (result.changes || []).filter(change => change.kind === "remove").map(change => change.id);
+    return (result.wishes || []).filter(wish => !(wish && !wish.purchased
+      && removed.some(id => String(wish.id || "").startsWith("wish_s_" + id + "_"))));
+  }
+
   function draftInput() {
     return document.querySelector("#dialog-body [data-ai-ask-draft]");
   }
@@ -376,6 +383,10 @@ globalThis.XO_AI_ASK = (() => {
     const checkedIds = new Set(result.checkIds || []);
     const flaggedItems = (result.items || []).filter(item => checkedIds.has(item.id) && String(item.flag || "").trim());
     const summary = result.summary ? `<p class="ai-ask-summary">${escape(result.summary)}</p>` : "";
+    const droppedWishes = (result.wishes || []).length - wishesAfterRemove(result).length;
+    const wishNote = droppedWishes
+      ? `<p class="meta">빼는 일정의 살 것 ${droppedWishes}개도 함께 지워요 (이미 산 것은 남아요)</p>`
+      : "";
     const flagged = flaggedItems.length
       ? `<div class="flag-preview">
         <p class="flag-preview-title">확인이 필요한 곳 ${flaggedItems.length}곳</p>
@@ -387,7 +398,7 @@ globalThis.XO_AI_ASK = (() => {
       ? `<ul class="ai-ask-list">${result.changes.map(changeHtml).join("")}</ul>`
       : `<p class="meta">바꿀 것이 없어요</p>`;
     showDialog("바뀌는 일정", `<div class="ai-ask">
-      ${summary}${flagged}${list}
+      ${summary}${wishNote}${flagged}${list}
       <div class="ai-ask-actions">
         <button type="button" class="button--primary" data-action="ai-ask-apply">적용</button>
         <button type="button" class="button--outline" data-action="dialog-close">취소</button>
@@ -426,10 +437,13 @@ globalThis.XO_AI_ASK = (() => {
 
     const before = itemsOf(trip);
     // 되돌리기는 applyAiEdit 과 같은 모양(여행 전체 JSON)으로 저장한다.
-    saveUndo(trip, model.exportTrip(trip, before, ticketsOf(trip)));
+    const keptIds = new Set(wishesAfterRemove(result).map(w => w.id));
+    saveUndo(trip, model.exportTrip(trip, before, ticketsOf(trip)), (result.wishes || []).filter(w => !keptIds.has(w.id)));
     setItems(trip, result.items);
-    if (result.changes.some(change => change.kind === "wish")) {
-      state.wishlist[trip.id] = result.wishes;
+    // 빼는 일정의 안 산 살 것도 같이 지운다 — 산 것은 남긴다.
+    const keptWishes = wishesAfterRemove(result);
+    if (result.changes.some(change => change.kind === "wish") || keptWishes.length !== (result.wishes || []).length) {
+      state.wishlist[trip.id] = keptWishes;
       save();
     }
     closeDialog();

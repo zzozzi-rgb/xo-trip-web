@@ -996,6 +996,96 @@ globalThis.XO_MODEL = (() => {
     return base ? base + " · " + tail : tail;
   }
 
+  // ---- 인쇄 ---------------------------------------------------------------
+
+  // 브라우저 인쇄(PDF 저장)용 문서 한 장. 일정은 받은 순서 그대로 둔다.
+  function buildPrintHtml(trip, items) {
+    const t = trip && typeof trip === "object" ? trip : {};
+    const title = text(t.title).trim();
+    const list = arr(items);
+    const line = value => text(value).split(/\r?\n/).map(xmlEscape).join("<br>");
+
+    const dayMap = new Map();
+    arr(t.days).forEach(entry => {
+      if (!entry || typeof entry !== "object") return;
+      const index = intOr(entry.index, 1);
+      if (!dayMap.has(index)) {
+        dayMap.set(index, {
+          index,
+          date: text(entry.date).trim(),
+          weekday: text(entry.weekday).trim(),
+          headline: text(entry.headline).trim(),
+        });
+      }
+    });
+    // 일자 계획에 없는 날에 일정이 남아 있어도 빠뜨리지 않는다.
+    list.forEach(item => {
+      const index = intOr(item && item.day, 1);
+      if (!dayMap.has(index)) dayMap.set(index, { index, date: "", weekday: "", headline: "" });
+    });
+    const days = [...dayMap.values()].sort((a, b) => a.index - b.index);
+
+    const rowsOf = day => list.filter(item => intOr(item && item.day, 1) === day.index).map(item => {
+      const it = item && typeof item === "object" ? item : {};
+      const nameLocal = text(it.nameLocal).trim();
+      const name = xmlEscape(text(it.title).trim()) +
+        (nameLocal ? `<small>${xmlEscape(nameLocal)}</small>` : "");
+      const status = text(it.status).trim();
+      const move = [text(it.route).trim(), text(it.memo).trim(), status ? `[${status}]` : ""]
+        .filter(Boolean).map(line).join("<br>");
+      return `<tr><td class="time">${xmlEscape(text(it.time).trim())}</td>` +
+        `<td>${name}</td><td>${move}</td><td>${xmlEscape(text(it.address).trim())}</td></tr>`;
+    });
+
+    const place = text(t.place).trim();
+    const range = text(t.dateRange).trim();
+    const stay = text(t.stay).trim();
+    const header = [
+      `<h1>${xmlEscape(title || "여행")}</h1>`,
+      place || range ? `<p class="sub">${[place, range].filter(Boolean).map(xmlEscape).join(" · ")}</p>` : "",
+      stay ? `<p class="sub">숙소 · ${xmlEscape(stay)}</p>` : "",
+    ].join("");
+    const sections = days.map(day => {
+      const parts = [`${day.index}일차`];
+      if (day.date) parts.push(day.weekday ? `${day.date} (${day.weekday})` : day.date);
+      else if (day.weekday) parts.push(day.weekday);
+      if (day.headline) parts.push(day.headline);
+      const rows = rowsOf(day);
+      const table = rows.length
+        ? `<table><thead><tr><th class="time">시간</th><th>일정</th><th>이동·메모</th><th>주소</th></tr></thead>` +
+          `<tbody>${rows.join("")}</tbody></table>`
+        : `<p class="empty">일정 없음</p>`;
+      return `<section class="day"><h2>${parts.map(xmlEscape).join(" · ")}</h2>${table}</section>`;
+    }).join("\n");
+
+    return `<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>${xmlEscape(title || "여행")} 일정</title>
+<style>
+@page { size: A4; margin: 14mm; }
+body { margin: 0; font-family: -apple-system, "Segoe UI", "Malgun Gothic", sans-serif; font-size: 11pt; line-height: 1.45; color: #000; }
+h1 { font-size: 18pt; margin: 0 0 4pt; }
+h2 { font-size: 13pt; margin: 16pt 0 6pt; padding-bottom: 3pt; border-bottom: 1px solid #000; break-after: avoid; page-break-after: avoid; }
+p { margin: 0 0 4pt; }
+.sub { color: #333; }
+table { width: 100%; border-collapse: collapse; margin-bottom: 6pt; }
+th, td { border: 1px solid #777; padding: 4pt 6pt; text-align: left; vertical-align: top; }
+th { background: #ededed; font-weight: 600; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+td.time { width: 15%; white-space: nowrap; }
+small { display: block; font-size: 9pt; color: #444; }
+.empty { color: #555; }
+tr { break-inside: avoid; page-break-inside: avoid; }
+</style>
+</head>
+<body>
+${header}
+${sections}
+</body>
+</html>`;
+  }
+
   // ---- MateShare.kt -------------------------------------------------------
 
   const PRIVATE_WORDS = [
@@ -1520,6 +1610,7 @@ globalThis.XO_MODEL = (() => {
     daySegments,
     mapUrl,
     buildTripKml,
+    buildPrintHtml,
     isPrivate,
     pickableItems,
     shareableItems,

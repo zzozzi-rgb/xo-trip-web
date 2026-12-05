@@ -1580,9 +1580,10 @@ function sendToAi(text, what) {
   }
 }
 
-function saveUndo(trip, snapshot) {
+function saveUndo(trip, snapshot, droppedWishes = []) {
   try {
-    localStorage.setItem(UNDO_KEY, JSON.stringify({ tripId: trip.id, snapshot }));
+    // 함께 지운 살 것만 담는다 — 되돌릴 때 그것만 다시 넣어 그 뒤 구매 기록을 덮지 않는다.
+    localStorage.setItem(UNDO_KEY, JSON.stringify({ tripId: trip.id, snapshot, wishes: droppedWishes }));
   } catch {}
 }
 function undoAvailable() {
@@ -1596,6 +1597,11 @@ function restoreUndo() {
     const u = JSON.parse(localStorage.getItem(UNDO_KEY) || "null");
     if (!u || !state.trips[u.tripId] || !u.snapshot) { toast("되돌릴 일정이 없어요"); return; }
     if (!saveTripObject(u.tripId, u.snapshot, { clearAll: false })) return;
+    if (Array.isArray(u.wishes) && u.wishes.length) {
+      const have = new Set(arr(state.wishlist[u.tripId]).map(w => w && w.id));
+      state.wishlist[u.tripId] = [...arr(state.wishlist[u.tripId]), ...u.wishes.filter(w => w && !have.has(w.id))];
+      save();
+    }
     localStorage.removeItem(UNDO_KEY);
     render();
     renderManagerSheet();

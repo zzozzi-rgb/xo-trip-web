@@ -24,6 +24,7 @@
 <script src="ai-check.js"></script>
 <script src="ai-patch.js"></script>
 <script src="ai-wizard.js"></script>
+<script src="trip-model.js"></script>
 <script src="shared/test-cases.js"></script>
 <script>
 "use strict";
@@ -478,6 +479,51 @@ check("25. renamed flag", assert => {
   assert(entry && entry.reason === "장소 이름이 바뀌었는데 주소는 그대로예요", "이유 문구: " + (entry && entry.reason));
   assert(XO_AI_CHECK.retryable(found.flagged).some(f => f.id === "a"), "다시 묻기 대상");
   assert(list[0].lat === 35.68 && list[0].lon === 139.76, "좌표는 그대로");
+});
+
+// 26. 같은 날 time 만 바뀌면 그날 자리끼리 시간순 · 시각 없는 일정은 제자리
+check("26. time 만 바뀌면 그날 자리끼리 시간순 재배치", assert => {
+  const list = [
+    { id: "m1", day: 1, time: "10:00", cat: "ETC", title: "열시" },
+    { id: "m2", day: 1, time: "12:00", cat: "ETC", title: "열두시" },
+    { id: "m3", day: 1, time: "-", cat: "ETC", title: "아무때나" },
+    { id: "m4", day: 1, time: "14:00", cat: "ETC", title: "두시" },
+    { id: "m5", day: 2, time: "09:00", cat: "ETC", title: "다른 날" },
+  ];
+  const result = apply(patch({
+    xo: "patch/1",
+    update: [{ id: "m1", time: "15:00" }],
+  }), trip, list, wishes, 1000);
+  const day1 = result.items.filter(i => i.day === 1).map(i => i.title);
+  assert(day1.join(",") === "열두시,두시,아무때나,열시", "1일차 순서: " + day1.join(","));
+  assert(result.items.filter(i => i.day === 2).map(i => i.id).join(",") === "m5", "다른 날은 그대로");
+});
+
+// 27. buildPrintHtml — 제목·일차 제목·일정·이스케이프·배열 순서
+check("27. buildPrintHtml — 제목·일차 제목·일정·이스케이프·순서", assert => {
+  const printTrip = {
+    title: "<script>도쿄<\/script>",  // <\/ — 이 인라인 스크립트가 여기서 닫히지 않게
+    place: "도쿄",
+    dateRange: "12/8~12/10",
+    stay: "신주쿠 호텔",
+    days: [
+      { index: 1, date: "2026-12-08", weekday: "화", headline: "첫날" },
+      { index: 2, date: "2026-12-09", weekday: "수", headline: "" },
+    ],
+  };
+  const printItems = [
+    { id: "p2", day: 1, time: "15:00", title: "늦은 곳", memo: "줄1\n줄2", route: "지하철", status: "예약", address: "東京都" },
+    { id: "p1", day: 1, time: "09:00", title: "이른 곳", nameLocal: "早い" },
+    { id: "p3", day: 2, time: "10:00", title: "둘째 날" },
+  ];
+  const html = globalThis.XO_MODEL.buildPrintHtml(printTrip, printItems);
+  assert(html.includes("<title>&lt;script&gt;도쿄&lt;/script&gt; 일정</title>"), "제목 이스케이프");
+  assert(!html.includes("<script>"), "스크립트 태그 없음");
+  assert(html.includes("1일차") && html.includes("2026-12-08") && html.includes("화") && html.includes("첫날"), "1일차 제목");
+  assert(html.includes("이른 곳") && html.includes("늦은 곳") && html.includes("둘째 날"), "일정 제목");
+  assert(html.indexOf("늦은 곳") < html.indexOf("이른 곳"), "시간순 정렬 없이 배열 순서 유지");
+  assert(html.includes("줄1<br>줄2") && html.includes("[예약]"), "메모 줄바꿈·상태");
+  assert(html.includes("숙소 · 신주쿠 호텔") && html.includes("도쿄 · 12/8~12/10"), "장소·기간·숙소");
 });
 
 // ---- 공통 예제(shared/test-cases.js) — 웹·앱이 같은 입력·같은 기대값 ----------

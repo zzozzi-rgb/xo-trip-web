@@ -266,7 +266,28 @@ globalThis.XO_AI_PATCH = (() => {
       addCount: 0,
       addedItems: [],
       checkUpdateIds: new Set(),
+      resortDays: new Set(),
     };
+  }
+
+  // 그날이 차지한 배열 자리(slot)는 두고, 시각이 있는 일정만 시간순으로 다시 채운다.
+  function resortDay(list, day) {
+    const targetDay = Number(day);
+    const slots = [];
+    for (let i = 0; i < list.length; i++) {
+      const entry = list[i];
+      if (entry && typeof entry === "object" && Number(entry.day) === targetDay) slots.push(i);
+    }
+    const timed = slots
+      .map(index => ({ item: list[index], minutes: timeMinutes(text(list[index].time)) }))
+      .filter(entry => entry.minutes != null)
+      .sort((a, b) => a.minutes - b.minutes);
+    let next = 0;
+    slots.forEach(index => {
+      if (timeMinutes(text(list[index].time)) == null) return; // 시각 없는 일정은 제자리.
+      list[index] = timed[next].item;
+      next += 1;
+    });
   }
 
   function applyUpdate(entry, ctx) {
@@ -282,6 +303,7 @@ globalThis.XO_AI_PATCH = (() => {
     const next = { ...current };
     const fields = [];
     let movedDay = false;
+    let timeChanged = false;
     let placeChanged = false;
     FIELD_ORDER.forEach(name => {
       if (!has(entry, name)) return;
@@ -297,6 +319,7 @@ globalThis.XO_AI_PATCH = (() => {
         after: displayValue(name, value, ctx),
       });
       if (name === "day") movedDay = true;
+      if (name === "time") timeChanged = true;
       if (name === "title" || name === "address" || name === "nameLocal") placeChanged = true;
     });
     if (!fields.length) return;
@@ -309,6 +332,9 @@ globalThis.XO_AI_PATCH = (() => {
       ctx.items.splice(index, 1);
       const at = insertIndexFor(ctx.items, next.day, next.time);
       ctx.items.splice(at, 0, next);
+    } else if (timeChanged) {
+      // 날은 그대로고 시각만 바뀐 날은 apply 끝에서 시간순으로 다시 놓는다.
+      ctx.resortDays.add(Number(next.day));
     }
     ctx.changes.push({
       kind: "update",
@@ -443,6 +469,7 @@ globalThis.XO_AI_PATCH = (() => {
     arr(data.update).forEach(entry => applyUpdate(entry, ctx));
     arr(data.remove).forEach(id => applyRemove(id, ctx));
     arr(data.add).forEach(entry => applyAdd(entry, ctx));
+    ctx.resortDays.forEach(day => resortDay(ctx.items, day));
     ctx.addedItems.forEach(item => {
       ctx.changes.push({ kind: "add", id: item.id, title: text(item.title), day: item.day, time: item.time, fields: [] });
     });
