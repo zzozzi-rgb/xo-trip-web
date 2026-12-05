@@ -659,7 +659,7 @@ async function showStaffFor(id) {
   const memoCode = memo.startsWith("예약 완료: ") ? memo.slice("예약 완료: ".length).split(".")[0].trim() : "";
   const code = links.map(l => String(l.code || "").trim()).find(Boolean) || memoCode;
   if (code) {
-    openBigCard({ title: item.title, japanese: code, korean: "예약번호" });
+    openBigCard({ title: item.title, japanese: code, korean: "예약번호", noSpeak: true });
     return;
   }
   detailId = null;

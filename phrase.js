@@ -120,7 +120,7 @@ function openBigCard(card) {
     ${card.address ? `<p class="big-reading">${escape(card.address)}</p>` : ""}
     ${card.reading ? `<p class="big-reading">${escape(card.reading)}</p>` : ""}
     ${card.korean ? `<p class="big-kr">${escape(card.korean)}</p>` : ""}
-    ${"speechSynthesis" in window ? `<button type="button" class="bigcard-speak" data-action="speak" aria-label="${escape(phraseSpeakLabel(card))}">${icon("volume_up")}소리로 읽기</button>` : ""}
+    ${"speechSynthesis" in window && !card.noSpeak ? `<button type="button" class="bigcard-speak" data-action="speak" aria-label="${escape(phraseSpeakLabel(card))}">${icon("volume_up")}소리로 읽기</button>` : ""}
     <span class="bigcard-hint">화면을 눌러 닫기</span>`;
   const el = $("#bigcard");
   el.hidden = false;
@@ -214,8 +214,10 @@ function renderPhraseSheet(trip, pack) {
       .filter(s => (pack.groups[s] || []).length);
   }
   const focusedCards = P.focused(pack.code, focus, name, P.hasNoReservation(focusItem));
+  // 일정에서 열었을 때도 긴급은 접지 않고 따로 펼쳐 둔다(목차에서 바로 가게).
+  const focusEmergency = focus.length && !focus.includes("emergency") && (pack.groups.emergency || []).length;
   const restGroups = order.filter(s =>
-    s !== "basic" && !focus.includes(s) && (pack.groups[s] || []).length);
+    s !== "basic" && !focus.includes(s) && !(focusEmergency && s === "emergency") && (pack.groups[s] || []).length);
   const restCount = restGroups.reduce((n, s) => n + pack.groups[s].length, 0);
   const tripCards = trip.showCards || [];
 
@@ -223,7 +225,10 @@ function renderPhraseSheet(trip, pack) {
   const placeCards = P.tripPlaceCards ? P.tripPlaceCards(items, pack.code) : [];
   // 일정에서 열었으면 그 일정의 장소 카드 — 앱 placeCardsFor 와 같은 규칙('제목' 또는 '제목 · …').
   const focusTitle = focusItem ? String(focusItem.title || "").trim() : "";
-  const focusPlace = focusTitle ? placeCards.filter(c => c.title === focusTitle || c.title.startsWith(focusTitle + " · ")) : [];
+  // 이동 일정('시내 → 하네다 공항')은 카드 제목이 도착지라 제목으로는 못 찾는다 — 일정 id 로 먼저.
+  const byId = focusItem ? placeCards.filter(c => (c.itemIds || []).includes(focusItem.id)) : [];
+  const focusPlace = byId.length || !focusTitle ? byId
+    : placeCards.filter(c => c.title === focusTitle || c.title.startsWith(focusTitle + " · "));
 
   // 목차 — 이 시트에 실제로 그리는 묶음만 칩으로 세운다. 긴급은 팩에 문장이 있으면 늘 들어간다.
   const jump = [];
@@ -233,6 +238,9 @@ function renderPhraseSheet(trip, pack) {
       if ((pack.groups[s] || []).length) jump.push({ label: P.labelOf(pack, s), anchor: "phrase-" + s });
     });
   }
+  // 병원처럼 긴급이 지금 상황이면 '지금 상황에 맞는 문장' 머리글로 보낸다.
+  if (focus.includes("emergency") && focusedCards.length) jump.push({ label: P.labelOf(pack, "emergency"), anchor: "phrase-focus" });
+  if (focusEmergency) jump.push({ label: P.labelOf(pack, "emergency"), anchor: "phrase-emergency" });
   if (custom.length) jump.push({ label: "내 문장", anchor: "phrase-custom" });
 
   phraseOpenCards = [];
@@ -274,7 +282,7 @@ function renderPhraseSheet(trip, pack) {
     focusPlace.forEach(c => parts.push(phraseRowHtml(c, pack.code)));
   }
   if (focusedCards.length) {
-    parts.push(phraseSection("지금 상황에 맞는 문장", focus.map(s => P.labelOf(pack, s)).join(" · ")));
+    parts.push(phraseSection("지금 상황에 맞는 문장", focus.map(s => P.labelOf(pack, s)).join(" · "), "phrase-focus"));
     focusedCards.forEach(c => parts.push(phraseRowHtml(c, pack.code)));
   }
   if (focus.length) parts.push(inputHtml);
@@ -305,6 +313,10 @@ function renderPhraseSheet(trip, pack) {
         P.cards(pack, s, name).forEach(c => parts.push(phraseRowHtml(c, pack.code)));
       });
     }
+  }
+  if (focusEmergency) {
+    parts.push(phraseSection(P.labelOf(pack, "emergency"), "", "phrase-emergency"));
+    P.cards(pack, "emergency", name).forEach(c => parts.push(phraseRowHtml(c, pack.code)));
   }
 
   if (custom.length) {

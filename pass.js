@@ -109,15 +109,26 @@ function allFlights(trip) {
     .filter(entry => entry.pass);
 }
 
-// 탑승권의 날짜(12/8)와 출발 시각을 실제 시각으로. 연도는 여행 시작일을 쓴다.
+// 탑승권의 날짜(12/8)와 출발 시각을 실제 시각으로. 연도는 시작·끝 연도 중 여행 기간에 가까운 쪽
+// (12/30 출발 → 1/3 귀국이면 1/3 은 이듬해). 앱 flightMoment 와 같은 규칙.
 function flightDateTime(trip, pass) {
   const dateMatch = /(\d{1,2})\/(\d{1,2})/.exec((pass && pass.dateLabel) || "");
   const timeMatch = /^(\d{1,2}):(\d{2})$/.exec((pass && pass.depTime) || "");
   if (!dateMatch || !timeMatch) return null;
-  const year = /^(\d{4})/.exec(trip.startDate || "");
-  const y = year ? Number(year[1]) : new Date().getFullYear();
-  const date = new Date(y, Number(dateMatch[1]) - 1, Number(dateMatch[2]), Number(timeMatch[1]), Number(timeMatch[2]));
-  return Number.isNaN(date.getTime()) ? null : date;
+  const ymd = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ""); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
+  const start = ymd(trip.startDate) || new Date();
+  const end = ymd(trip.endDate) || start;
+  const month = Number(dateMatch[1]) - 1, day = Number(dateMatch[2]);
+  let best = null, bestGap = Infinity;
+  for (const y of new Set([start.getFullYear(), end.getFullYear()])) {
+    const d = new Date(y, month, day);
+    if (d.getMonth() !== month) continue; // 평년의 2/29
+    const gap = d < start ? start - d : d > end ? d - end : 0;
+    if (gap < bestGap) { best = d; bestGap = gap; }
+  }
+  if (!best) return null;
+  best.setHours(Number(timeMatch[1]), Number(timeMatch[2]));
+  return best;
 }
 
 // 지금과 가장 가까운 탑승권: 다가오는 것 우선, 없으면 마지막 것.

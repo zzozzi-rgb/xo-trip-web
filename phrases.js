@@ -623,11 +623,13 @@ globalThis.XO_PHRASES = (() => {
     const t = PLACE_TEMPLATES[String(code || "").toLowerCase()] || madePack(code)?.place;
     if (!t) return [];
     const out = [];
-    const seen = new Set();
+    const seen = new Map(); // q → 그 장소 카드들. 일정에서 열 때 일정 id 로 찾게 itemIds 를 붙인다.
     for (const { item, q, title, address } of entries) {
-      if (out.length >= 20) break;
-      if (seen.has(q)) continue;
-      seen.add(q);
+      if (seen.has(q)) { seen.get(q).itemIds.push(item.id); continue; }
+      // 새 장소는 카드가 둘(체크인·예약 + 가 주세요)일 수 있어 19에서 멈춘다 — 20장 자르기에 '가 주세요'가 안 잘리게.
+      // 새 카드는 그만 만들되 같은 장소 일정 id 는 계속 잇는다.
+      if (out.length >= 19) continue;
+      const start = out.length;
       const titleText = String(item.title || "");
       const reservedText = titleText + " " + String(item.status || "");
       const reservedOk = RESERVED_WORDS.some(w => reservedText.includes(w));
@@ -651,6 +653,9 @@ globalThis.XO_PHRASES = (() => {
         ), address));
       }
       out.push(withAddress(card(title, q + "\n" + t.go.text, t.go.read, title + "까지 가 주세요"), address));
+      out.slice(start).forEach(c => { c.itemIds = [item.id]; });
+      // 같은 장소의 다른 일정엔 '가 주세요' 카드만 잇는다 — 예약·체크인 카드는 그 일정에만.
+      seen.set(q, out[out.length - 1]);
     }
     return out.slice(0, 20);
   }
