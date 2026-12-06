@@ -193,9 +193,19 @@ globalThis.XO_MODEL = (() => {
     return Boolean(item) && Number.isFinite(item.lat) && Number.isFinite(item.lon);
   }
 
+  // 카드에 적은 총 이동 분(구글 확인값) — 앞 카드가 그대로일 때만.
+  function cardMoveMinutes(from, to) {
+    if (to && to.moveMinutes > 0 && to.moveFrom && from && to.moveFrom === from.id &&
+        to.cat !== "MOVE" && from.cat !== "MOVE") return to.moveMinutes;
+    return null;
+  }
+
   // 앞 일정 → 다음 일정 이동에 걸리는 시간(분).
   // 좌표가 둘 다 있으면 거리로 어림하고, 다음 일정이 이동(MOVE)이면 그 자체가 이동이라 0.
   function travelGapMinutes(from, to) {
+    // 카드에 적은 총 이동 분(구글 확인값) — 앞 카드가 그대로일 때만, 거리 어림보다 먼저.
+    const written = cardMoveMinutes(from, to);
+    if (written != null) return written;
     if (hasCoords(from) && hasCoords(to)) {
       const km = straightKm(from, to);
       const speed = km < 1.2 ? 4.5 : 25; // 1.2km 미만은 걷기, 그 이상은 대중교통
@@ -365,6 +375,7 @@ globalThis.XO_MODEL = (() => {
     const id = text(raw.id) || "item_" + hashCode(text(raw.title));
     rejectId(id);
     const duration = intOr(raw.durationMinutes, -1);
+    const moveMinutes = intOr(raw.moveMinutes, -1);
     const item = {
       id,
       day: intOr(raw.day, 1),
@@ -383,6 +394,8 @@ globalThis.XO_MODEL = (() => {
       sourceUrl: text(raw.sourceUrl),
       unverified: text(raw.unverified),
       durationMinutes: duration < 0 ? itemDefaultDuration({ cat, title }) : duration,
+      moveMinutes: moveMinutes > 0 ? moveMinutes : null,
+      moveFrom: text(raw.moveFrom),
       isFixedTime: raw.isFixedTime === true,
       lat: numOrNull(raw.lat),
       lon: numOrNull(raw.lon),
@@ -690,6 +703,8 @@ globalThis.XO_MODEL = (() => {
       cost: item.cost == null ? null : item.cost,
     };
     if (item.flag) json.flag = item.flag;
+    if (item.moveMinutes > 0) json.moveMinutes = item.moveMinutes;
+    if (item.moveFrom) json.moveFrom = item.moveFrom;
     if (item.sourceUrl) json.sourceUrl = item.sourceUrl;
     if (item.unverified) json.unverified = item.unverified;
     if (item.lat != null) json.lat = item.lat;
@@ -833,8 +848,7 @@ globalThis.XO_MODEL = (() => {
       // 이동 시간, 없으면 예전처럼 앞 일정 뒤 여유 시간(둘을 더하지 않는다).
       const travel = !prev ? 0
         : (prev.cat === "MOVE" || item.cat === "MOVE") ? 0
-        : (hasCoords(prev) && hasCoords(item)) ? travelGapMinutes(prev, item)
-        : bufferAfter(prev.cat);
+        : cardMoveMinutes(prev, item) ?? ((hasCoords(prev) && hasCoords(item)) ? travelGapMinutes(prev, item) : bufferAfter(prev.cat));
       const natural = cursor != null ? dayMinutes(cursor) + travel : null;
       let start;
       if (locked) {
