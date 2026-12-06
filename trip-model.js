@@ -229,11 +229,15 @@ globalThis.XO_MODEL = (() => {
     return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
   }
 
+  // 00:00–04:59 는 그날 밤(다음 날 새벽)으로 센다. 자정을 넘겨도 늦음으로 읽히지 않게.
+  function dayMinutes(minutes) {
+    return minutes < 300 ? minutes + 1440 : minutes;
+  }
+
   // 00:00–04:59 는 그날 23:59 뒤의 심야로 본다. 하루 안 정렬용 분.
   function itemMinutes(item) {
     const minutes = parseTime(item && item.time);
-    if (minutes == null) return null;
-    return minutes < 300 ? minutes + 1440 : minutes;
+    return minutes == null ? null : dayMinutes(minutes);
   }
 
   // 그날이 차지한 배열 자리(slot)는 두고, 시각이 있는 카드만 시간순으로 다시 채운다.
@@ -810,11 +814,12 @@ globalThis.XO_MODEL = (() => {
     return hour * 60 + minute;
   }
 
-  // 첫 일정 또는 잠긴 시각부터 duration + 앞 일정과의 이동 시간 + buffer 로 이어서 시간을 다시 매긴다.
-  // 미리보기용 정보(이동 시간, 경고)도 함께 돌려준다.
-  function recalculatePreview(items, day) {
+  // 시간 정리 — 손대지 않은 카드는 앞당기지 않고 늦을 때만 도착 시각으로 민다(뒤 여유가 밀림을 흡수).
+  // 제자리를 벗어난 카드(movedId, 모르면 바로 다음 카드보다 원래 시각이 늦은 카드)는 도착 시각에 놓는다. 폰과 같음.
+  function recalculatePreview(items, day, movedId) {
     let cursor = null;
     let prev = null;
+    const timedDay = items.filter(it => it.day === day && String(it.time || "").trim() !== "-" && it.status !== "취소");
     const entries = [];
     let dayStopCount = 0;
     let hasLunch = false;
@@ -822,7 +827,7 @@ globalThis.XO_MODEL = (() => {
       if (item.day !== day) return item;
       // 시간이 '-'인 일정(언제든 들를 곳)과 취소 카드는 시간을 매기지 않고, 앞뒤 계산에도 끼지 않는다.
       if (String(item.time || "").trim() === "-" || item.status === "취소") return item;
-      const own = parseTime(item.time);
+      const ownMin = itemMinutes(item);
       const locked = isLocked(item);
       // 앞 카드나 이번 카드가 이동(MOVE)이면 이동 시간은 0. 좌표가 둘 다 있으면 거리로 어림한
       // 이동 시간, 없으면 예전처럼 앞 일정 뒤 여유 시간(둘을 더하지 않는다).
@@ -830,20 +835,27 @@ globalThis.XO_MODEL = (() => {
         : (prev.cat === "MOVE" || item.cat === "MOVE") ? 0
         : (hasCoords(prev) && hasCoords(item)) ? travelGapMinutes(prev, item)
         : bufferAfter(prev.cat);
-      const natural = cursor != null ? cursor + travel : null;
+      const natural = cursor != null ? dayMinutes(cursor) + travel : null;
       let start;
       if (locked) {
-        start = own != null ? own : (natural != null ? natural : 9 * 60);
+        // 잠긴 카드는 원래 시각 그대로 — 그 뒤 카드는 다시 여기서부터 센다.
+        start = ownMin != null ? ownMin : (natural != null ? natural : 9 * 60);
       } else {
-        const base = natural != null ? natural : (own != null ? own : 9 * 60);
+        const nextItem = timedDay[timedDay.indexOf(item) + 1];
+        const nextOwn = nextItem ? itemMinutes(nextItem) : null;
+        const misplaced = movedId != null ? item.id === movedId
+          : ownMin != null && nextOwn != null && ownMin > nextOwn;
+        const base = (misplaced || ownMin == null)
+          ? (natural != null ? natural : (misplaced && nextOwn != null ? nextOwn : (ownMin != null ? ownMin : 9 * 60)))
+          : Math.max(natural != null ? natural : ownMin, ownMin);
         const opens = openingMinutes(item);
-        start = opens != null && opens > base ? opens : base;
+        start = opens != null && dayMinutes(opens) > base ? dayMinutes(opens) : base;
       }
       const duration = item.durationMinutes || itemDefaultDuration(item);
       const end = start + duration;
       const warnings = [];
       if (end > 22 * 60) warnings.push("늦은 시간이에요");
-      if (locked && natural != null && own != null && own < natural) warnings.push("고정 시간과 겹쳐요");
+      if (locked && natural != null && ownMin != null && ownMin < natural) warnings.push("고정 시간과 겹쳐요");
       if (item.cat !== "MOVE") dayStopCount += 1;
       if (item.cat === "MEAL" && start >= 11 * 60 + 30 && start <= 14 * 60) hasLunch = true;
       entries.push({
@@ -859,8 +871,8 @@ globalThis.XO_MODEL = (() => {
     return { items: next, entries, dayWarnings };
   }
 
-  function recalculate(items, day) {
-    return recalculatePreview(items, day).items;
+  function recalculate(items, day, movedId) {
+    return recalculatePreview(items, day, movedId).items;
   }
 
   // 그날 안에서 from → to 로 순서를 옮긴다. 모두 새 배열을 돌려준다.
