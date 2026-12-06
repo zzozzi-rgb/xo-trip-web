@@ -1212,7 +1212,7 @@ function rateCardSection(trip) {
   const rate = xoRate(trip.id, fallback, tripCurrencyCode(trip));
   const rateText = rateTextOf(rate);
   if (typeof refreshFx === "function") refreshFx();
-  return sectionHeader("환율 계산기", "1" + unit + " = ?원") + `<div class="rate-card">
+  return sectionHeader("환율 계산기", "1" + unit + " = " + (rate > 0 ? rateText : "?") + "원") + `<div class="rate-card">
     <div class="rate-row">
       <label class="rate-amount"><span class="rate-label">${escape(unit)}</span><input id="rate-amount" inputmode="decimal" placeholder="금액" data-input-action="rate-calc"></label>
       <div class="rate-won"><span class="kicker">원화</span><span id="rate-won" class="num-display">—</span></div>
