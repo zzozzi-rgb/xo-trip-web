@@ -788,7 +788,29 @@ globalThis.XO_MODEL = (() => {
 
   // ---- ScheduleState.kt ---------------------------------------------------
 
-  // 첫 일정 또는 고정 시간부터 duration + 앞 일정과의 이동 시간 + buffer 로 이어서 시간을 다시 매긴다.
+  // 앱 ScheduleLogic.isLocked 와 같은 규칙. 고정 시각이거나, 예약·예매·확정·발권 상태이면서
+  // 필요·없이·취소·대기·미확정·예정·예약 전·발권 전·안 함·불가 가 없는 카드.
+  function isLocked(item) {
+    if (item.isFixedTime) return true;
+    const status = String(item.status || "");
+    const booked = ["예약", "예매", "확정", "발권"];
+    const notBooked = ["필요", "없이", "취소", "대기", "미확정", "예정", "예약 전", "발권 전", "안 함", "불가"];
+    return booked.some(word => status.includes(word)) && !notBooked.some(word => status.includes(word));
+  }
+
+  // 제목의 "HH:mm부터 줄" 또는 "HH:mm 개점" 시각(자정 이후 분). 메모는 다른 가게 이야기일 수 있어 보지 않는다. 없으면 null.
+  function openingMinutes(item) {
+    const text = String(item.title || "");
+    const fromLine = /(\d{1,2}):(\d{2})\s*부터\s*줄/.exec(text);
+    const match = fromLine || /(\d{1,2}):(\d{2})\s*개점/.exec(text);
+    if (!match) return null;
+    const hour = parseInt(match[1], 10);
+    const minute = parseInt(match[2], 10);
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+    return hour * 60 + minute;
+  }
+
+  // 첫 일정 또는 잠긴 시각부터 duration + 앞 일정과의 이동 시간 + buffer 로 이어서 시간을 다시 매긴다.
   // 미리보기용 정보(이동 시간, 경고)도 함께 돌려준다.
   function recalculatePreview(items, day) {
     let cursor = null;
@@ -798,21 +820,30 @@ globalThis.XO_MODEL = (() => {
     let hasLunch = false;
     const next = items.map(item => {
       if (item.day !== day) return item;
-      // 시간이 '-'인 일정(언제든 들를 곳)은 시간을 매기지 않고, 앞뒤 계산에도 끼지 않는다.
-      if (String(item.time || "").trim() === "-") return item;
+      // 시간이 '-'인 일정(언제든 들를 곳)과 취소 카드는 시간을 매기지 않고, 앞뒤 계산에도 끼지 않는다.
+      if (String(item.time || "").trim() === "-" || item.status === "취소") return item;
       const own = parseTime(item.time);
-      const fixed = item.isFixedTime ? own : null;
-      // 좌표가 둘 다 있으면 거리로 어림한 이동 시간, 없으면 예전처럼 앞 일정 뒤 여유 시간(둘을 더하지 않는다).
+      const locked = isLocked(item);
+      // 앞 카드나 이번 카드가 이동(MOVE)이면 이동 시간은 0. 좌표가 둘 다 있으면 거리로 어림한
+      // 이동 시간, 없으면 예전처럼 앞 일정 뒤 여유 시간(둘을 더하지 않는다).
       const travel = !prev ? 0
+        : (prev.cat === "MOVE" || item.cat === "MOVE") ? 0
         : (hasCoords(prev) && hasCoords(item)) ? travelGapMinutes(prev, item)
-        : (item.cat === "MOVE" ? 0 : bufferAfter(prev.cat));
+        : bufferAfter(prev.cat);
       const natural = cursor != null ? cursor + travel : null;
-      const start = fixed != null ? fixed : (natural != null ? natural : (own != null ? own : 9 * 60));
+      let start;
+      if (locked) {
+        start = own != null ? own : (natural != null ? natural : 9 * 60);
+      } else {
+        const base = natural != null ? natural : (own != null ? own : 9 * 60);
+        const opens = openingMinutes(item);
+        start = opens != null && opens > base ? opens : base;
+      }
       const duration = item.durationMinutes || itemDefaultDuration(item);
       const end = start + duration;
       const warnings = [];
       if (end > 22 * 60) warnings.push("늦은 시간이에요");
-      if (fixed != null && natural != null && fixed < natural) warnings.push("고정 시간과 겹쳐요");
+      if (locked && natural != null && own != null && own < natural) warnings.push("고정 시간과 겹쳐요");
       if (item.cat !== "MOVE") dayStopCount += 1;
       if (item.cat === "MEAL" && start >= 11 * 60 + 30 && start <= 14 * 60) hasLunch = true;
       entries.push({
@@ -1677,6 +1708,8 @@ ${sections}
     dateInZone,
     recalculate,
     recalculatePreview,
+    isLocked,
+    openingMinutes,
     reorder,
     moveToDay,
     addItem,
